@@ -84,7 +84,7 @@ class DisableAppAuthenticationAction
                         ->link()
                         ->action(fn (Set $set) => $set('useRecoveryCode', true))
                         ->visible(fn (): bool => $isRecoverable && (! $get('useRecoveryCode'))))
-                    ->validationAttribute(__('filament-panels::auth/multi-factor/app/actions/disable.modal.form.code.validation_attribute'))
+                    ->validationAttribute('codice corrente')
                     ->required(fn (Get $get): bool => (! $isRecoverable) || (! $get('useRecoveryCode')) || blank($get('recoveryCode')))
                     ->rule(function () use ($appAuthentication): Closure {
                         return function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail) use ($appAuthentication): void {
@@ -107,7 +107,7 @@ class DisableAppAuthenticationAction
                     }),
                 TextInput::make('recoveryCode')
                     ->label('Codice di recupero')
-                    ->validationAttribute(__('filament-panels::auth/multi-factor/app/actions/disable.modal.form.recovery_code.validation_attribute'))
+                    ->validationAttribute('codice di recupero')
                     ->password()
                     ->revealable(Filament::arePasswordsRevealable())
                     ->autocomplete('one-time-code')
@@ -122,7 +122,7 @@ class DisableAppAuthenticationAction
                             $user = Filament::auth()->user();
 
                             if (! $user instanceof HasAppAuthenticationRecovery) {
-                                $fail(__('filament-panels::auth/multi-factor/app/actions/disable.modal.form.recovery_code.messages.invalid'));
+                                $fail('Codice di recupero non valido.');
 
                                 return;
                             }
@@ -131,7 +131,7 @@ class DisableAppAuthenticationAction
                                 return;
                             }
 
-                            $fail(__('filament-panels::auth/multi-factor/app/actions/disable.modal.form.recovery_code.messages.invalid'));
+                            $fail('Codice di recupero non valido.');
                         };
                     })
                     ->visible(fn (Get $get): bool => $isRecoverable && $get('useRecoveryCode'))
@@ -167,7 +167,7 @@ class DisableAppAuthenticationAction
                 });
 
                 Notification::make()
-                    ->title(__('filament-panels::auth/multi-factor/app/actions/disable.notifications.disabled.title'))
+                    ->title('Autenticazione a due fattori disattivata')
                     ->success()
                     ->icon(FilamentIcon::resolve(PanelsIconAlias::AUTH_MULTI_FACTOR_APP_ACTIONS_DISABLE_NOTIFICATION) ?? Heroicon::OutlinedLockOpen)
                     ->send();
