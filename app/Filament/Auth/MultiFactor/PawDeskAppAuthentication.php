@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Auth\MultiFactor;
 
+use App\Filament\Auth\MultiFactor\Actions\DisableAppAuthenticationAction;
 use App\Filament\Auth\MultiFactor\Actions\SetUpAppAuthenticationAction;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Facades\Filament;
@@ -29,14 +30,14 @@ final class PawDeskAppAuthentication extends AppAuthentication
     {
         $user = Filament::auth()->user();
 
-        // I task 5-6 del piano sostituiscono gli altri due FQCN vendor con le
-        // controparti app-space (stessi nomi di classe, namespace App).
+        // Il task 6 del piano sostituisce l'ultimo FQCN vendor (Regenerate)
+        // con la controparte app-space (stesso nome di classe, namespace App).
         return [
             SetUpAppAuthenticationAction::make($this)
                 ->hidden(fn (): bool => $user !== null && $this->isEnabled($user)),
             \Filament\Auth\MultiFactor\App\Actions\RegenerateAppAuthenticationRecoveryCodesAction::make($this)
                 ->visible(fn (): bool => $user !== null && $this->isEnabled($user) && $this->isRecoverable() && $this->canRegenerateRecoveryCodes()),
-            \Filament\Auth\MultiFactor\App\Actions\DisableAppAuthenticationAction::make($this)
+            DisableAppAuthenticationAction::make($this)
                 ->visible(fn (): bool => $user !== null && $this->isEnabled($user)),
         ];
     }
