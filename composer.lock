@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "06ab6e049cc8e73967257db038c63e59",
+    "content-hash": "c8e6fa9ae8ae51479643f989caa9ba14",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -11695,7 +11695,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-19T10:31:11+00:00"
+            "time": "2026-11-19T10:31:11+00:00",
+            "published-time": "2026-11-19T10:31:27+00:00"
         },
         {
             "name": "phpunit/php-code-coverage",
