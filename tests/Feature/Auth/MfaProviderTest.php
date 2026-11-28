@@ -20,7 +20,9 @@ test('the panel uses the pawdesk app authentication provider', function () {
 
     $provider = Filament::getMultiFactorAuthenticationProviders()['app'] ?? null;
 
-    expect($provider)->toBeInstanceOf(PawDeskAppAuthentication::class)
+    assert($provider instanceof PawDeskAppAuthentication);
+
+    expect($provider)->toBeInstanceOf(PawDeskAppAuthentication::class) // @phpstan-ignore pest.expectation.redundant (guard runtime voluto: assert() copre solo il narrowing statico, #76)
         ->and($provider->isRecoverable())->toBeTrue()
         ->and($provider->getBrandName())->toBe('PawDesk');
 });
