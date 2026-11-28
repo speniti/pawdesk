@@ -11,8 +11,12 @@ use Illuminate\Support\Facades\DB;
 test('the user model implements the vendor mfa contracts', function () {
     $user = User::factory()->create();
 
-    expect($user)->toBeInstanceOf(HasAppAuthentication::class)
-        ->and($user)->toBeInstanceOf(HasAppAuthenticationRecovery::class);
+    // Guard runtime volute: il model implementa i contratti vendor, quindi
+    // staticamente le assertion sono "ridondanti" ma il pin resta il punto
+    // del test (stesso idioma di MfaProviderTest, #76).
+    expect($user)->toBeInstanceOf(HasAppAuthentication::class); // @phpstan-ignore pest.expectation.redundant (guard runtime voluto: il model implementa già il contratto, #76)
+
+    expect($user)->toBeInstanceOf(HasAppAuthenticationRecovery::class); // @phpstan-ignore pest.expectation.redundant (guard runtime voluto: il model implementa già il contratto, #76)
 });
 
 test('the mfa secret is stored encrypted at rest and hidden from serialization', function () {
