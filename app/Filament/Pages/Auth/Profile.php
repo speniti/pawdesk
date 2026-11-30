@@ -15,10 +15,14 @@ use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 
 /**
@@ -30,6 +34,12 @@ use Illuminate\Support\Str;
  */
 class Profile extends EditProfile
 {
+    // La SimplePage del vendor centrerebbe il contenuto su Width::Large
+    // (512px): una colonna sottile che spreca metà schermo. 4xl (896px)
+    // usa lo spazio senza allungare i campi form fino ai margini delle
+    // pagine del pannello (7xl) (#76).
+    protected Width|string|null $maxContentWidth = Width::FourExtraLarge;
+
     private bool $emailChangeRequested = false;
 
     public function form(Schema $schema): Schema
@@ -50,6 +60,31 @@ class Profile extends EditProfile
                         $this->getEmailFormComponent(),
                     ]),
             ]);
+    }
+
+    // La SimplePage non ha slot d'intestazione: il subheading (renderizzato
+    // sotto il titolo come Htmlable, quindi non escapato) è il punto
+    // pubblico per la via di ritorno esplicita — la pagina è fuori dal
+    // layout del pannello (solo avatar in alto a destra) e senza di essa
+    // l'unico modo per uscire era il bottone in fondo (#76).
+    public function getSubheading(): string|Htmlable|null
+    {
+        return new HtmlString(Blade::render(
+            '<x-filament::link href="{{ $url }}" icon="heroicon-o-arrow-left">Torna alla dashboard</x-filament::link>',
+            ['url' => filament()->getUrl()],
+        ));
+    }
+
+    protected function getCancelFormAction(): Action
+    {
+        // L'"Indietro" del vendor è history.back() col referrer: qui il
+        // comportamento deve combaciare con l'etichetta, quindi URL
+        // esplicito del pannello (dashboard) (#76).
+        return Action::make('backToDashboard')
+            ->label('Torna alla dashboard')
+            ->color('gray')
+            ->icon(Heroicon::OutlinedArrowLeft)
+            ->url(filament()->getUrl());
     }
 
     protected function getSavedNotification(): ?FilamentNotification
