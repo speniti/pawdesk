@@ -26,6 +26,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
+use LogicException;
 use SensitiveParameter;
 
 class MagicLinkConfirmation extends SimplePage
@@ -81,6 +82,11 @@ class MagicLinkConfirmation extends SimplePage
                         ->label('Codice della tua app authenticator')
                         ->autocomplete('one-time-code')
                         ->inputMode('numeric')
+                        // Il vendor non impone un limite di lunghezza sul
+                        // OneTimeCodeInput: 6 è il default keyLength di
+                        // Google2FA. Se un giorno si cambia keyLength o
+                        // provider, questo hardcode va aggiornato a mano
+                        // (Appendix A — review laravel-specialist 30/11/2026).
                         ->maxLength(6)
                         ->autofocus()
                         ->validationAttribute('codice di verifica')
@@ -171,8 +177,13 @@ class MagicLinkConfirmation extends SimplePage
         }
 
         if (MultiFactorChallenge::make()->getFirstEnabledProvider($user) !== null) {
-            // Utente con MFA attiva: nessuna autenticazione, nessun consumo
-            // del token finché la challenge non è superata (#76).
+            // Ramo DIFENSIVO, irraggiungibile dal flusso corrente: il mount()
+            // imposta già la challenge per gli utenti MFA, quindi il bottone
+            // confirm non esiste nel loro DOM. Resta come rete di sicurezza
+            // — se mai tornasse raggiungibile, cadrebbe nel bug morph
+            // documentato in mount() (review laravel-specialist 30/11/2026).
+            // Nessuna autenticazione, nessun consumo del token finché la
+            // challenge non è superata (#76).
             $this->challengeIdentity = encrypt([
                 'userId' => $user->getKey(),
                 'userKey' => Filament::getUserScopedAuthIdentifier($user),
@@ -372,7 +383,9 @@ class MagicLinkConfirmation extends SimplePage
             ->title('Troppi tentativi. Richiedi un nuovo link per continuare.')
             ->send();
 
-        $this->redirect(Filament::getLoginUrl());
+        redirect()
+            ->to(Filament::getLoginUrl() ?? '/')
+            ->with('danger', 'Troppi tentativi. Richiedi un nuovo link per continuare.');
     }
 
     protected function redirectUnknownToken(): void
@@ -384,7 +397,14 @@ class MagicLinkConfirmation extends SimplePage
             ->title('Link non valido o scaduto. Richiedine uno nuovo.')
             ->send();
 
-        $this->redirect(Filament::getLoginUrl());
+        // Doppio canale, stesso pattern del mount(): la notifica Filament è
+        // un browser-event che muore se il redirect della pagina piena
+        // distrugge il DOM prima che il JS sia caricato; il flash di
+        // sessione sopravvive sempre ed è renderizzato dal ponte
+        // Login::getSubheading() (review laravel-specialist 30/11/2026, #76).
+        redirect()
+            ->to(Filament::getLoginUrl() ?? '/')
+            ->with('danger', 'Link non valido o scaduto. Richiedine uno nuovo.');
     }
 
     protected function resetChallenge(): void
@@ -398,9 +418,19 @@ class MagicLinkConfirmation extends SimplePage
         // fresca ::make() avrebbe isRecoverable=false di default e le closure
         // di visibilità del campo recovery lo nasconderebbero per sempre
         // (debug 30/11/2026: data corretto, visible false).
-        $provider = Filament::getMultiFactorAuthenticationProviders()['app'];
+        //
+        // Guard LOUD invece dell'accesso ['app'] diretto: se il provider
+        // sparisse dalla config con una identity viva, un 500 da undefined
+        // key direbbe meno di questa eccezione. Nota per la fase 2 (Appendix
+        // A): qui si fa challenge SOLO del provider "app" — se arriverà un
+        // secondo provider (es. Email, spec §4) questa pagina va ridisegnata
+        // sull'API generica MultiFactorChallenge prima di tutto (review
+        // laravel-specialist 30/11/2026, #76).
+        $provider = Filament::getMultiFactorAuthenticationProviders()['app'] ?? null;
 
-        assert($provider instanceof PawDeskAppAuthentication);
+        if (! $provider instanceof PawDeskAppAuthentication) {
+            throw new LogicException('Il provider MFA "app" non è registrato sul pannello: impossibile proseguire la challenge.');
+        }
 
         return $provider;
     }

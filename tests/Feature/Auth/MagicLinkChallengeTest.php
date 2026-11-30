@@ -161,7 +161,13 @@ test('an expired token mid-challenge redirects to login without login', function
         // Il redirect passa da redirectUnknownToken(): notifica Filament
         // (macro vendor assertNotified, match sul title) col messaggio neutro
         // che non rivela se il link è scaduto o già usato (#16, #76).
-        ->assertNotified('Link non valido o scaduto. Richiedine uno nuovo.');
+        ->assertNotified('Link non valido o scaduto. Richiedine uno nuovo.')
+        // Il messaggio viaggia ANCHE come flash di sessione: il ponte
+        // Login::getSubheading lo renderizza nell'HTML statico del primo
+        // render di /login, dove la notifica Filament (browser-event) può
+        // morire prima che il JS sia caricato (review laravel-specialist
+        // 30/11/2026, #76 — stesso pattern del mount()).
+        ->assertSessionHas('danger', 'Link non valido o scaduto. Richiedine uno nuovo.');
 
     assertGuest();
 });
