@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Filament\Pages\Auth\MagicLinkConfirmation;
+use App\Models\User;
 use App\Services\MagicLinkService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -10,25 +11,30 @@ use Livewire\Livewire;
 
 use function Pest\Laravel\assertAuthenticatedAs;
 use function Pest\Laravel\assertGuest;
+use function Pest\Laravel\get;
 
-test('a user with mfa sees the challenge instead of being logged in', function () {
+test('a user with mfa sees the challenge directly at mount instead of a confirm page', function () {
     ['user' => $user, 'provider' => $provider] = challengeUser();
     $token = issueToken($user);
 
-    // Pin del vocabolario dell'app: l'override lang del vendor usa
-    // "app authenticator" (come nelle modali), non "app di autenticazione"
-    // — così la challenge parla la stessa lingua del resto del flusso (#76).
-    // Locale impostato PRIMA del render: l'HTML della challenge viene
-    // prodotto dentro call('confirm'), quindi il locale va fissato prima
-    // per essere deterministico in qualunque ambiente (CI usa .env.example).
+    // Regressione del bug browser (#76): il render HTTP pieno DEVE mostrare
+    // la challenge AL MOUNT — niente pagina "Conferma l'accesso" per gli
+    // utenti MFA (il morph Livewire non regge la transizione in-place tra i
+    // due rami e lascia il contenuto vecchio). Locale fissato prima del
+    // render per determinismo (CI usa .env.example).
     app()->setLocale('it');
 
-    $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
-        ->call('confirm')
+    get('/auth/magic-link/'.$token)
+        ->assertOk()
+        ->assertSee('Verifica in due passaggi')
         ->assertSee('Codice della tua app authenticator');
 
     assertGuest();
+
     // Il token NON è consumato dalla semplice apertura della challenge (#76).
+    $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
+        ->assertSee('Codice della tua app authenticator');
+
     $instance = $component->instance();
 
     assert($instance instanceof MagicLinkConfirmation);
@@ -44,7 +50,6 @@ test('a valid code completes the login and regenerates the session', function ()
     $before = session()->getId();
 
     Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
-        ->call('confirm')
         ->set('data.app.code', $provider->getCurrentCode($user))
         ->call('submitChallenge');
 
@@ -65,7 +70,6 @@ test('the same timestep cannot be replayed on a second challenge', function () {
     // Primo accesso: il timestep del codice viene accettato e registrato.
     $firstToken = issueToken($user);
     Livewire::test(MagicLinkConfirmation::class, ['token' => $firstToken])
-        ->call('confirm')
         ->set('data.app.code', $provider->getCurrentCode($user))
         ->call('submitChallenge');
     assertAuthenticatedAs($user);
@@ -77,7 +81,6 @@ test('the same timestep cannot be replayed on a second challenge', function () {
     // Secondo accesso con LO STESSO codice (stesso timestep): rifiutato per anti-replay.
     $secondToken = issueToken($user);
     Livewire::test(MagicLinkConfirmation::class, ['token' => $secondToken])
-        ->call('confirm')
         ->set('data.app.code', $provider->getCurrentCode($user))
         ->call('submitChallenge');
 
@@ -93,7 +96,6 @@ test('a recovery code completes the challenge and is burned', function () {
     $token = issueToken($user);
 
     Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
-        ->call('confirm')
         ->set('data.app.useRecoveryCode', true)
         ->set('data.app.recoveryCode', $codes[0])
         ->call('submitChallenge');
@@ -108,8 +110,8 @@ test('five failures invalidate the challenge and keep the token intact', functio
 
     $log = Log::spy();
 
-    $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
-        ->call('confirm');
+    // L'identity è già impostata dal mount: la challenge è il primo render.
+    $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token]);
 
     foreach (range(1, 5) as $attempt) {
         $component
@@ -131,7 +133,9 @@ test('five failures invalidate the challenge and keep the token intact', functio
 });
 
 test('submitting a challenge without identity redirects to login', function () {
-    ['user' => $user] = challengeUser();
+    // Utente SENZA MFA: il mount non imposta nessuna identity; un submit
+    // diretto (payload manomesso) trova challengeUser() null → fail-closed.
+    $user = User::factory()->create();
     $token = issueToken($user);
 
     Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
@@ -146,8 +150,7 @@ test('an expired token mid-challenge redirects to login without login', function
     ['user' => $user, 'provider' => $provider] = challengeUser();
     $token = issueToken($user);
 
-    $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
-        ->call('confirm');
+    $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token]);
 
     $this->travel(16)->minutes();
 
@@ -168,8 +171,7 @@ test('an identity carrying a foreign token cannot complete the challenge', funct
     $token = issueToken($user);
     $otherToken = issueToken($user); // token estraneo, stesso utente
 
-    $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
-        ->call('confirm');
+    $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token]);
 
     $instance = $component->instance();
 

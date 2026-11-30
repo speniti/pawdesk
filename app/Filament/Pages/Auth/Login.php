@@ -85,6 +85,19 @@ class Login extends BaseLogin
 
     public function getSubheading(): string|Htmlable|null
     {
+        // Il messaggio d'errore dei redirect da MagicLinkConfirmation (token
+        // invalido/scaduto) viaggia come flash di sessione e viene mostrato
+        // qui, nell'HTML statico del primo render: fuori da Livewire le
+        // notifiche Filament non sopravvivono alla pagina piena (il dispatch
+        // dell'evento browser parte prima che il JS sia caricato) e il vecchio
+        // flash di sessione non era mai stato renderizzato da nessuna vista
+        // — l'utente atterrava su /login senza alcun feedback (#76).
+        $danger = session('danger');
+
+        if (is_string($danger) && $danger !== '') {
+            return $danger;
+        }
+
         return null;
     }
 

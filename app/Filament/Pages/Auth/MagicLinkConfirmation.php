@@ -4,23 +4,29 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Auth;
 
+use App\Filament\Auth\MultiFactor\PawDeskAppAuthentication;
 use App\Models\User;
 use App\Services\MagicLinkService;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\MultiFactor\MultiFactorChallenge;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\SimplePage;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
+use SensitiveParameter;
 
 class MagicLinkConfirmation extends SimplePage
 {
@@ -50,7 +56,79 @@ class MagicLinkConfirmation extends SimplePage
             return $schema->components([]);
         }
 
-        return $schema->components(MultiFactorChallenge::make()->getFormComponents($user))
+        // Il campo codice è un TextInput STANDARD e NON il OneTimeCodeInput
+        // vendor: il suo binding passa da $wire.$entangle (deferred) che in
+        // questa pagina NON sincronizza mai — le cifre restano lato client e
+        // la submit arriva con data: [] → "validation.required" silenzioso
+        // (riprodotto e strumentato in browser: Alpine aveva il codice,
+        // Livewire data: []). Il wire:model standard dei campi Filament si
+        // sincronizza col commit del wire:submit (meccanismo collaudato dal
+        // campo email della login) e sopravvive agli upgrade vendor (#76).
+        // State path IDENTICI al vendor (data.app.*) per compatibilità test.
+        //
+        // Visibilità e required leggono la PROPRIETÀ Livewire ($this->data)
+        // e non $get: le chiavi fantasma (useRecoveryCode non è un campo) e
+        // i campi nascosti NON vengono idratati nello stato schema — $get
+        // non li vedrebbe mai, né nei test né nel browser (debug 30/11/2026:
+        // schema state {"app":{"code":null}} con useRecoveryCode impostato).
+        $recoveryMode = fn (): bool => (bool) ($this->data['app']['useRecoveryCode'] ?? false);
+
+        return $schema->components([
+            Group::make()
+                ->statePath('app')
+                ->schema([
+                    TextInput::make('code')
+                        ->label('Codice della tua app authenticator')
+                        ->autocomplete('one-time-code')
+                        ->inputMode('numeric')
+                        ->maxLength(6)
+                        ->autofocus()
+                        ->validationAttribute('codice di verifica')
+                        ->required(fn (): bool => blank($this->data['app']['recoveryCode'] ?? null))
+                        ->rule(function () use ($user): Closure {
+                            return function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail) use ($user): void {
+                                if (blank($value)) {
+                                    return;
+                                }
+
+                                if (
+                                    is_string($value)
+                                    && $this->challengeProvider()->verifyCode($value, $this->challengeProvider()->getSecret($user), shouldPreventCodeReuse: true)
+                                ) {
+                                    return;
+                                }
+
+                                $fail('Il codice non è valido. Riprova.');
+                            };
+                        })
+                        ->belowContent(fn (): Action => Action::make('useRecoveryCode')
+                            ->label('Usa un codice di recupero')
+                            ->link()
+                            ->action(fn (Set $set) => $set('useRecoveryCode', true))
+                            ->visible(fn (): bool => $this->challengeProvider()->isRecoverable() && (! $recoveryMode()))),
+                    TextInput::make('recoveryCode')
+                        ->label('Oppure, inserisci un codice di recupero')
+                        ->validationAttribute('codice di recupero')
+                        ->autocomplete('off')
+                        ->required(fn (): bool => blank($this->data['app']['code'] ?? null))
+                        ->rule(function () use ($user): Closure {
+                            return function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail) use ($user): void {
+                                if (blank($value)) {
+                                    return;
+                                }
+
+                                if (is_string($value) && $this->challengeProvider()->verifyRecoveryCode($value, $user)) {
+                                    return;
+                                }
+
+                                $fail('Codice di recupero non valido.');
+                            };
+                        })
+                        ->visible(fn (): bool => $this->challengeProvider()->isRecoverable() && $recoveryMode())
+                        ->live(onBlur: true),
+                ])
+                ->columnSpan('full'),
+        ])
             ->statePath('data');
     }
 
@@ -121,9 +199,16 @@ class MagicLinkConfirmation extends SimplePage
                     ->livewireSubmitHandler('submitChallenge')
                     ->footer([
                         Actions::make([
+                            // Il bottone SOTTOMETTE il form (wire:submit →
+                            // submitChallenge): l'entangle del campo OTP è
+                            // DEFERRED — le cifre si sincronizzano col server
+                            // solo nel commit del submit. Cablarlo come action
+                            // (mountAction) inviava la richiesta con lo stato
+                            // vuoto → "required" silenzioso, click morto nel
+                            // browser (#76, riprodotto e strumentato).
                             Action::make('submitChallenge')
                                 ->label('Accedi')
-                                ->action(fn () => $this->submitChallenge()),
+                                ->submit('submitChallenge'),
                         ])->fullWidth(),
                     ]),
             ]);
@@ -132,7 +217,7 @@ class MagicLinkConfirmation extends SimplePage
         return $schema->components([
             Actions::make([
                 Action::make('confirm')
-                    ->label("Conferma l'accesso")
+                    ->label('Accedi')
                     ->action(fn () => $this->confirm()),
             ])->fullWidth(),
         ]);
@@ -147,9 +232,11 @@ class MagicLinkConfirmation extends SimplePage
 
     public function getSubheading(): string|Htmlable|null
     {
+        // Ramo conferma senza subheading: un solo elemento d'azione
+        // auto-esplicativo, l'istruzione era rumore (design review #76).
         return $this->challengeIdentity !== null
             ? 'Ultimo passaggio: conferma con la tua app authenticator.'
-            : 'Fai clic sul pulsante per accedere.';
+            : null;
     }
 
     public function getTitle(): string|Htmlable
@@ -164,6 +251,11 @@ class MagicLinkConfirmation extends SimplePage
         $this->token = $token;
 
         if (! app(MagicLinkService::class)->isValid($token)) {
+            // Flash di sessione, NON notifica Filament: fuori da Livewire le
+            // notifiche passano dalla NotificationMailbox e non sopravvivono
+            // al redirect della pagina piena. È il mount della Login a fare
+            // da ponte — legge il flash e lo mostra come notifica (design
+            // review #76).
             redirect()
                 ->to(Filament::getLoginUrl() ?? '/')
                 ->with('danger', 'Link non valido o scaduto. Richiedine uno nuovo.');
@@ -171,6 +263,25 @@ class MagicLinkConfirmation extends SimplePage
             // Token invalido: la pagina non deve proseguire il mount né
             // renderizzare la challenge — interrompe qui (#17, #76).
             return;
+        }
+
+        // Semplificazione flusso (#76): per gli utenti MFA la challenge È la
+        // prima pagina — niente click "Conferma" e nessuna transizione
+        // in-place (il morph Livewire non regge il cambio di struttura del
+        // content() e lascia il contenuto vecchio: bug riprodotto in browser
+        // e visto dal titolare). Il token resta non consumato finché il
+        // codice non è valido. Il pulsante di conferma sopravvive solo per
+        // chi NON ha MFA: lì il consume+login deve stare dietro a un click
+        // esplicito per non bruciare il link con i preview-scanner delle
+        // caselle email.
+        $user = app(MagicLinkService::class)->resolve($this->token);
+
+        if ($user !== null && MultiFactorChallenge::make()->getFirstEnabledProvider($user) !== null) {
+            $this->challengeIdentity = encrypt([
+                'userId' => $user->getKey(),
+                'userKey' => Filament::getUserScopedAuthIdentifier($user),
+                'token' => $this->token,
+            ]);
         }
     }
 
@@ -279,5 +390,18 @@ class MagicLinkConfirmation extends SimplePage
     protected function resetChallenge(): void
     {
         $this->challengeIdentity = null;
+    }
+
+    private function challengeProvider(): PawDeskAppAuthentication
+    {
+        // Il provider registrato sul pannello (con recoverable()): un'istanza
+        // fresca ::make() avrebbe isRecoverable=false di default e le closure
+        // di visibilità del campo recovery lo nasconderebbero per sempre
+        // (debug 30/11/2026: data corretto, visible false).
+        $provider = Filament::getMultiFactorAuthenticationProviders()['app'];
+
+        assert($provider instanceof PawDeskAppAuthentication);
+
+        return $provider;
     }
 }
