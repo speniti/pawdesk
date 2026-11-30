@@ -6,6 +6,7 @@ use App\Filament\Auth\MultiFactor\PawDeskAppAuthentication;
 use App\Filament\Pages\Auth\Profile;
 use App\Models\Tenant;
 use App\Models\User;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Schemas\Schema;
 use Livewire\Livewire;
@@ -89,9 +90,8 @@ test('no mfa action schema contains a password field', function () {
     ];
 
     foreach ($mountedSchemaNames as $index => [$actionName, $component]) {
-        // Gli elementi di getActions() e i valori di getFlatFields() sono già
-        // tipizzati dai PHPDoc vendor (array<Action> / whereInstanceOf(Field)):
-        // nessuna assert di narrowing serve qui.
+        // Gli elementi di getActions() sono tipizzati dai PHPDoc vendor
+        // (array<Action>): nessuna assert di narrowing serve qui.
         $action = $actions[$index];
 
         // L'ordine del provider è SetUp, Regenerate, Disable: il nome verificato
@@ -99,16 +99,61 @@ test('no mfa action schema contains a password field', function () {
         expect($action->getName())->toBe($actionName)
             ->and($action->getLabel())->toBeString();
 
-        $mountedSchema = $component->getSchema('mountedActionSchema0');
+        expect(mfaFieldNamesRecursively($component, 0))->not->toContain('password');
+    }
 
-        assert($mountedSchema instanceof Schema);
+    // Regenerate, profondità successiva: il flusso REALE (callMountedAction)
+    // monta la modal action showNewRecoveryCodes al nesting index 1, con i
+    // suoi link copia/scarica: anche i suoi campi annidati finiscono nel pin
+    // anti-password (#9, #76).
+    actingAs($mfaUser);
 
-        $fieldNames = [];
+    mfaSetRegenerateCode($componentForRegenerate, $provider->getCurrentCode($mfaUser));
+    $componentForRegenerate->callMountedAction();
 
-        foreach ($mountedSchema->getFlatFields(withHidden: true) as $field) {
-            $fieldNames[] = $field->getName();
+    expect($componentForRegenerate->getMountedAction(1)?->getName())->toBe('showNewRecoveryCodes')
+        ->and(mfaFieldNamesRecursively($componentForRegenerate, 1))->not->toContain('password');
+});
+
+/**
+ * Nomi dei campi a qualsiasi profondità dell'action montata al nesting
+ * index dato: schema del modal (getFlatFields) più gli schemi delle modal
+ * actions montate (getModalActions/getNestingIndex), ricorsivamente.
+ * Una struttura non montata o senza campi contribuisce con una lista vuota:
+ * l'assenza stessa è l'asserzione anti-password valida (#9, #76).
+ *
+ * @return array<string>
+ */
+function mfaFieldNamesRecursively(Profile $component, int $nestingIndex): array
+{
+    $schema = $component->getSchema("mountedActionSchema{$nestingIndex}");
+
+    assert($schema instanceof Schema);
+
+    $fieldNames = [];
+
+    foreach ($schema->getFlatFields(withHidden: true) as $field) {
+        $fieldNames[] = $field->getName();
+    }
+
+    $mountedAction = $component->getMountedAction($nestingIndex);
+
+    assert($mountedAction instanceof Action);
+
+    foreach ($mountedAction->getModalActions() as $modalAction) {
+        // Solo una modal action effettivamente montata espone uno schema
+        // (al proprio nesting index): per le altre l'assenza di campi è
+        // l'asserzione valida.
+        $modalNestingIndex = $modalAction->getNestingIndex();
+
+        if ($modalNestingIndex === null) {
+            continue;
         }
 
-        expect($fieldNames)->not->toContain('password');
+        foreach (mfaFieldNamesRecursively($component, $modalNestingIndex) as $fieldName) {
+            $fieldNames[] = $fieldName;
+        }
     }
-});
+
+    return $fieldNames;
+}

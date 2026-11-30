@@ -12,49 +12,12 @@ use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
 
-require_once __DIR__.'/MfaDisableActionTest.php';
-
 beforeEach(function () {
     $this->tenant = Tenant::factory()->create();
     $this->admin = User::factory()->admin()->forTenant($this->tenant)->create();
     actingAs($this->admin);
     bootFilamentPanel($this->tenant);
 });
-
-/**
- * Le action MFA vivono nel componente schema della pagina di profilo
- * (EditProfile::content → sezione multi-factor). Il mount via request
- * Livewire (Testable::callAction) non risolve silenziosamente le action
- * dentro i componenti schema delle pagine in Filament 5.12, mentre la
- * risoluzione in-memory sul componente renderizzato funziona: i test
- * pilotano il ciclo di vita dell'action direttamente sull'istanza
- * Livewire (stesso idioma validato in MfaDisableActionTest, #76).
- */
-function mfaMountRegenerateAction(Profile $component): void
-{
-    $component->mountAction('regenerateAppAuthenticationRecoveryCodes', [], ['schemaComponent' => 'content']);
-}
-
-function mfaSetRegenerateCode(Profile $component, string $code): void
-{
-    $mountedActions = $component->mountedActions;
-
-    assert(is_array($mountedActions) && isset($mountedActions[0]['data']));
-
-    $mountedActions[0]['data']['code'] = $code;
-    $component->mountedActions = $mountedActions;
-}
-
-function mfaSetRegenerateRecoveryData(Profile $component, string $recoveryCode): void
-{
-    $mountedActions = $component->mountedActions;
-
-    assert(is_array($mountedActions) && isset($mountedActions[0]['data']));
-
-    $mountedActions[0]['data']['useRecoveryCode'] = true;
-    $mountedActions[0]['data']['recoveryCode'] = $recoveryCode;
-    $component->mountedActions = $mountedActions;
-}
 
 test('recovery codes can be regenerated with the current code', function () {
     ['provider' => $provider, 'codes' => $codes] = mfaCodesFor($this->admin);

@@ -2,36 +2,14 @@
 
 declare(strict_types=1);
 
-use App\Filament\Auth\MultiFactor\PawDeskAppAuthentication;
 use App\Filament\Pages\Auth\MagicLinkConfirmation;
-use App\Models\User;
 use App\Services\MagicLinkService;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Livewire\Livewire;
 
 use function Pest\Laravel\assertAuthenticatedAs;
 use function Pest\Laravel\assertGuest;
-
-/**
- * @return array{user: User, provider: PawDeskAppAuthentication, codes: array<string>}
- */
-function challengeUser(array $attributes = []): array
-{
-    $provider = PawDeskAppAuthentication::make();
-    $user = User::factory()->create($attributes);
-
-    $provider->saveSecret($user, $provider->generateSecret());
-
-    $codes = $provider->generateRecoveryCodes();
-    $provider->saveRecoveryCodes($user, $codes);
-
-    return ['user' => $user, 'provider' => $provider, 'codes' => $codes];
-}
-
-function issueToken(User $user): string
-{
-    return (string) str(app(MagicLinkService::class)->issueLink($user))->after('/auth/magic-link/');
-}
 
 test('a user with mfa sees the challenge instead of being logged in', function () {
     ['user' => $user, 'provider' => $provider] = challengeUser();
@@ -70,6 +48,11 @@ test('a valid code completes the login and regenerates the session', function ()
 test('the same timestep cannot be replayed on a second challenge', function () {
     ['user' => $user, 'provider' => $provider] = challengeUser();
 
+    // Tempo congelato: entrambi i getCurrentCode cadono DETERMINISTICAMENTE
+    // nello stesso timestep da 30 secondi — il test non dipende più dal
+    // confine timestep attraversato durante l'esecuzione (#15, #76).
+    Carbon::setTestNow(Carbon::now());
+
     // Primo accesso: il timestep del codice viene accettato e registrato.
     $firstToken = issueToken($user);
     Livewire::test(MagicLinkConfirmation::class, ['token' => $firstToken])
@@ -82,7 +65,7 @@ test('the same timestep cannot be replayed on a second challenge', function () {
     // l'utente ancora autenticato indipendentemente dall'esito della challenge.
     auth()->logout();
 
-    // Secondo accesso con LO STESSO codice: rifiutato per anti-replay.
+    // Secondo accesso con LO STESSO codice (stesso timestep): rifiutato per anti-replay.
     $secondToken = issueToken($user);
     Livewire::test(MagicLinkConfirmation::class, ['token' => $secondToken])
         ->call('confirm')
@@ -90,6 +73,10 @@ test('the same timestep cannot be replayed on a second challenge', function () {
         ->call('submitChallenge');
 
     assertGuest();
+
+    // Ripristino dell'orologio reale: nessuna fuoriuscita dal test (pattern
+    // RevenueChartTest: setTestNow() senza argomenti in coda al test).
+    Carbon::setTestNow();
 });
 
 test('a recovery code completes the challenge and is burned', function () {
@@ -158,7 +145,42 @@ test('an expired token mid-challenge redirects to login without login', function
     $component
         ->set('data.app.code', $provider->getCurrentCode($user))
         ->call('submitChallenge')
+        ->assertRedirect()
+        // Il redirect passa da redirectUnknownToken(): notifica Filament
+        // (macro vendor assertNotified, match sul title) col messaggio neutro
+        // che non rivela se il link è scaduto o già usato (#16, #76).
+        ->assertNotified('Link non valido o scaduto. Richiedine uno nuovo.');
+
+    assertGuest();
+});
+
+test('an identity carrying a foreign token cannot complete the challenge', function () {
+    ['user' => $user, 'provider' => $provider] = challengeUser();
+    $token = issueToken($user);
+    $otherToken = issueToken($user); // token estraneo, stesso utente
+
+    $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
+        ->call('confirm');
+
+    $instance = $component->instance();
+
+    assert($instance instanceof MagicLinkConfirmation);
+
+    expect($instance->challengeIdentity)->not->toBeNull();
+
+    // Replay dell'identità (token A cifrato dentro) su una pagina che porta
+    // un token estraneo B: la riverifica del token in challengeUser() deve
+    // chiudere la challenge (fail-closed) senza autenticare e senza consumare
+    // NESSUNO dei due token. La proprietà token NON è Locked, come nel
+    // snapshot Livewire reale; l'identitàLocked non è pilotabile dal client
+    // — per questo il divergence si crea sul lato token di pagina (#13, #76).
+    $component
+        ->set('token', $otherToken)
+        ->set('data.app.code', $provider->getCurrentCode($user))
+        ->call('submitChallenge')
         ->assertRedirect();
 
     assertGuest();
+    expect(app(MagicLinkService::class)->isValid($token))->toBeTrue()
+        ->and(app(MagicLinkService::class)->isValid($otherToken))->toBeTrue();
 });

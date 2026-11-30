@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Filament\Auth\MultiFactor\PawDeskAppAuthentication;
 use App\Filament\Pages\Auth\Profile;
+use App\Filament\Pages\Dashboard;
 use App\Models\Tenant;
 use App\Models\User;
 use Filament\Facades\Filament;
@@ -45,31 +46,6 @@ beforeEach(function () {
         isRequired: false,
     );
 });
-
-/**
- * Le action MFA vivono nel componente schema della pagina di profilo
- * (EditProfile::content → sezione multi-factor). Il mount via request
- * Livewire (Testable::mountAction/callAction) non risolve silenziosamente
- * le action dentro i componenti schema delle pagine in Filament 5.12
- * (resolveSchemaComponentAction dentro la request non trova la action),
- * mentre la stessa risoluzione in-memory sul componente renderizzato
- * funziona: i test pilotano il ciclo di vita dell'action direttamente
- * sull'istanza Livewire.
- */
-function mfaMountSetUpAction(Profile $component): void
-{
-    $component->mountAction('setUpAppAuthentication', [], ['schemaComponent' => 'content']);
-}
-
-function mfaSetCode(Profile $component, string $code): void
-{
-    $mountedActions = $component->mountedActions;
-
-    assert(is_array($mountedActions) && isset($mountedActions[0]['data']));
-
-    $mountedActions[0]['data']['code'] = $code;
-    $component->mountedActions = $mountedActions;
-}
 
 test('an admin without mfa can open the setup action and see the qr code', function () {
     actingAs($this->admin);
@@ -116,6 +92,13 @@ test('an admin can enable mfa with a valid code', function () {
 
     expect($fresh->app_authentication_secret)->toBe(MFA_TEST_SECRET)
         ->and($fresh->app_authentication_recovery_codes)->toBeArray()->toHaveCount(8);
+
+    // Postcondizione spec §6.1: il banner di iscrizione non compare più per
+    // l'admin appena iscritto (attivazione + boot del pannello già nel
+    // beforeEach; qui si verifica l'assenza del banner dopo il setup) (#25, #76).
+    Livewire::test(Dashboard::class)
+        ->assertSuccessful()
+        ->assertDontSee("Attiva l'autenticazione a due fattori");
 });
 
 test('setup is rejected with an invalid code', function () {

@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Filament\Auth\MultiFactor\PawDeskAppAuthentication;
 use App\Models\User;
-use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +35,9 @@ test('the mfa secret is stored encrypted at rest and hidden from serialization',
 
 test('recovery codes are stored as hashes and verified through the provider', function () {
     $user = User::factory()->create();
-    $provider = AppAuthentication::make();
+    // Il provider custom eredita saveRecoveryCodes/verifyRecoveryCode dalla
+    // classe base: le fixture passano dal percorso runtime reale (#24, #76).
+    $provider = PawDeskAppAuthentication::make();
 
     $codes = ['aaaaaa-bbbbbb', 'cccccc-dddddd'];
     $provider->saveRecoveryCodes($user, $codes);

@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Database\Factories;
 
 use App\Enums\UserRole;
+use App\Filament\Auth\MultiFactor\PawDeskAppAuthentication;
 use App\Models\Tenant;
 use App\Models\User;
-use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /** @extends Factory<User> */
@@ -48,7 +48,9 @@ class UserFactory extends Factory
     public function withMfa(): static
     {
         return $this->afterCreating(function (User $user): void {
-            $provider = AppAuthentication::make();
+            // Il provider custom è lo stesso usato dal runtime: le fixture
+            // devono esercitare il percorso reale dell'app (#24, #76).
+            $provider = PawDeskAppAuthentication::make();
 
             $provider->saveSecret($user, $provider->generateSecret());
             $provider->saveRecoveryCodes($user, $provider->generateRecoveryCodes());
