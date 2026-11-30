@@ -128,7 +128,7 @@ Throughput attacker: 5 tentativi per round poi serve magic link nuovo → limita
 
 ## 5. Sicurezza — semantica e regole fisse
 
-1. **Nessuna verifica TOTP senza `shouldPreventCodeReuse: true`** (default vendor è false; le rule dei componenti vendor lo forzano già).
+1. **Nessuna verifica TOTP senza `shouldPreventCodeReuse: true`** (default vendor è false; le rule dei componenti vendor lo forzano già). **Eccezione — conferma durante il setup**: il wizard di Filament rivalida tutti i passi al submit dopo aver già validato il passo QR al passaggio "avanti", quindi la stessa verifica gira due volte e l'anti-replay rifiuterebbe il timestep appena consumato; durante il setup non esiste ancora nessun secret salvato da proteggere (il codice è solo prova di possesso pre-salvataggio), quindi la rule del SetUp verifica senza flag, fedele al vendor. Il replay-protection resta obbligatorio dove il secret è attivo: challenge, disattivazione, rigenerazione (form singoli a validazione unica).
 2. **Secret sempre esplicito** nelle chiamate a `verifyCode`: pre-login `Filament::auth()->user()` è null e il fallback del vendor risolverebbe l'utente sbagliato.
 3. Non autenticare mai prima della challenge (nessuna partial session); `session()->regenerate()` resta dopo il login.
 4. Messaggi di errore identici per token invalido/scaduto e challenge neutra prima del codice valido (enumeration-neutral).

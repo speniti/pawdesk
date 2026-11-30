@@ -165,15 +165,23 @@ class SetUpAppAuthenticationAction
                                 return function (string $attribute, #[SensitiveParameter] $value, Closure $fail) use ($action, $appAuthentication, $getSecret): void {
                                     assert(is_string($value));
 
-                                    // Secret esplicito e anti-replay sempre (#76): il chiamante
-                                    // qui è autenticato ma la regola vale per ogni verifica.
+                                    // Secret esplicito ma SENZA anti-replay, fedele al
+                                    // vendor (#76): il wizard di Filament rivalida tutti i
+                                    // passi al submit dopo aver già validato il passo QR al
+                                    // passaggio 'avanti', quindi la stessa verifica gira due
+                                    // volte e shouldPreventCodeReuse rifiuterebbe il timestep
+                                    // appena consumato. Qui non c'è ancora nessun secret
+                                    // salvato da proteggere: il codice è solo prova di
+                                    // possesso pre-salvataggio. Il replay-protection resta
+                                    // vivo dove il secret è attivo (challenge, disattivazione,
+                                    // rigenerazione — form singoli a validazione unica).
                                     // Il decrypt resta lazy come nel vendor: gli argomenti
                                     // cifrati esistono solo dopo il mount.
-                                    if ($appAuthentication->verifyCode($value, $getSecret($action), shouldPreventCodeReuse: true)) {
+                                    if ($appAuthentication->verifyCode($value, $getSecret($action))) {
                                         return;
                                     }
 
-                                    $fail('Il codice non è valido. Controlla l\'orario del dispositivo e riprova.');
+                                    $fail('Il codice non è valido. Riprova.');
                                 };
                             }),
                     ]),

@@ -101,6 +101,35 @@ test('an admin can enable mfa with a valid code', function () {
         ->assertDontSee("Attiva l'autenticazione a due fattori");
 });
 
+test('the setup code survives the wizard double validation without replay prevention', function () {
+    actingAs($this->admin);
+    bootFilamentPanel($this->tenant);
+
+    // Il wizard di Filament valida il passo QR quando si passa al passo
+    // successivo e poi rivalida tutti i passi al submit finale: la stessa
+    // verifica gira DUE volte. L'anti-replay resta vivo dove il secret è
+    // salvato (challenge, disattivazione, rigenerazione — form singoli),
+    // ma durante il setup non c'è ancora nessun secret salvato da proteggere:
+    // il codice è solo prova di possesso pre-salvataggio (#76). Simuliamo la
+    // prima passata consumando il timestep: il submit finale deve riuscire
+    // comunque.
+    $code = (new Google2FA)->getCurrentOtp(MFA_TEST_SECRET);
+
+    PawDeskAppAuthentication::make()->verifyCode($code, MFA_TEST_SECRET, shouldPreventCodeReuse: true);
+
+    $component = Livewire::test(Profile::class)->instance();
+
+    assert($component instanceof Profile);
+
+    mfaMountSetUpAction($component);
+
+    mfaSetCode($component, $code);
+
+    $component->callMountedAction();
+
+    expect($this->admin->fresh()->app_authentication_secret)->toBe(MFA_TEST_SECRET);
+});
+
 test('setup is rejected with an invalid code', function () {
     actingAs($this->admin);
     bootFilamentPanel($this->tenant);
@@ -123,7 +152,7 @@ test('setup is rejected with an invalid code', function () {
 
     expect($thrown)->toBeInstanceOf(ValidationException::class)
         ->and($thrown?->errors())->toHaveKey('mountedActions.0.data.code')
-        ->and($thrown?->errors()['mountedActions.0.data.code'] ?? [])->toContain('Il codice non è valido. Controlla l\'orario del dispositivo e riprova.');
+        ->and($thrown?->errors()['mountedActions.0.data.code'] ?? [])->toContain('Il codice non è valido. Riprova.');
 
     expect($this->admin->fresh()->app_authentication_secret)->toBeNull();
 });
