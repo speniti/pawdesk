@@ -8,11 +8,13 @@ use App\Models\User;
 use App\Notifications\EmailChangeConfirmationNotification;
 use App\Notifications\EmailChangeNoticeNotification;
 use App\Services\PendingEmailService;
+use Filament\Actions\Action;
 use Filament\Auth\Pages\EditProfile;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -49,6 +51,15 @@ class Profile extends EditProfile
         }
 
         return parent::getSavedNotification();
+    }
+
+    // Il "Salva" di EditProfile è testo nudo per design del vendor (nessun
+    // alias FilamentIcon esiste per questo bottone): qui l'icona esplicita
+    // allinea il pulsante alla UI delle azioni MFA del profilo (#76).
+    protected function getSaveFormAction(): Action
+    {
+        return parent::getSaveFormAction()
+            ->icon(Heroicon::OutlinedCheckCircle);
     }
 
     /**

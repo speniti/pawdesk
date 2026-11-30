@@ -27,6 +27,9 @@ use Filament\Support\Enums\FontFamily;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\TextSize;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentIcon;
+use Filament\Support\Icons\Heroicon;
+use Filament\View\PanelsIconAlias;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Blade;
@@ -99,6 +102,7 @@ class SetUpAppAuthenticationAction
         return Action::make('setUpAppAuthentication')
             ->label('Attiva autenticazione a due fattori')
             ->color('primary')
+            ->icon(FilamentIcon::resolve(PanelsIconAlias::AUTH_MULTI_FACTOR_APP_ACTIONS_SET_UP) ?? Heroicon::LockClosed)
             ->link()
             ->mountUsing(function (HasActions $livewire, Schema $schema) use ($appAuthentication): void {
                 $schema->fill();
@@ -116,6 +120,8 @@ class SetUpAppAuthenticationAction
             ->modalWidth(Width::Large)
             ->closeModalByClickingAway(false)
             ->closeModalByEscaping(false)
+            ->modalIcon(FilamentIcon::resolve(PanelsIconAlias::AUTH_MULTI_FACTOR_APP_ACTIONS_SET_UP_MODAL) ?? Heroicon::OutlinedLockClosed)
+            ->modalIconColor('primary')
             ->modalHeading('Attiva autenticazione a due fattori')
             ->modalDescription(new HtmlString(Blade::render(
                 'Proteggi il tuo account con un codice a tempo dalla tua app authenticator. La casella email resta il primo fattore: la MFA ne copre la compromissione.',
@@ -243,7 +249,9 @@ class SetUpAppAuthenticationAction
 
                 $rateLimitCodeAttempt($getCodeStatePath($mountedActionSchema));
             })
-            ->modalSubmitAction(fn (Action $action) => $action->label('Attiva'))
+            ->modalSubmitAction(fn (Action $action) => $action
+                ->label('Attiva')
+                ->icon(Heroicon::OutlinedShieldCheck))
             ->action(function (array $arguments) use ($appAuthentication, $getEncryptedArguments): void {
                 /** @var Authenticatable&HasAppAuthentication&HasAppAuthenticationRecovery $user */
                 $user = Filament::auth()->user();
@@ -281,6 +289,7 @@ class SetUpAppAuthenticationAction
                 Notification::make()
                     ->title('Autenticazione a due fattori attiva')
                     ->success()
+                    ->icon(FilamentIcon::resolve(PanelsIconAlias::AUTH_MULTI_FACTOR_APP_ACTIONS_SET_UP_NOTIFICATION) ?? Heroicon::OutlinedLockClosed)
                     ->send();
             })
             ->rateLimit(5);

@@ -62,7 +62,7 @@ test('disabling is rejected with an invalid code', function () {
     // solleva la ValidationException con lo state path del campo code.
     expect($thrown)->toBeInstanceOf(ValidationException::class)
         ->and($thrown?->errors())->toHaveKey('mountedActions.0.data.code')
-        ->and($thrown?->errors()['mountedActions.0.data.code'] ?? [])->toContain('Il codice non è valido.');
+        ->and($thrown?->errors()['mountedActions.0.data.code'] ?? [])->toContain('Il codice non è valido. Riprova.');
 
     expect($this->admin->fresh()->app_authentication_secret)->not->toBeNull();
 });

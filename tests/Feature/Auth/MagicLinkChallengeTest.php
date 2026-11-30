@@ -18,6 +18,15 @@ test('a user with mfa sees the challenge instead of being logged in', function (
     $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
         ->call('confirm');
 
+    // Pin del vocabolario dell'app: l'override lang del vendor usa
+    // "app authenticator" (come nelle modali), non "app di autenticazione"
+    // — così la challenge parla la stessa lingua del resto del flusso (#76).
+    // Locale esplicito: il test deve passare ovunque (il CI non ha .env e
+    // il default di config è già it, ma localmente APP_LOCALE può variare).
+    app()->setLocale('it');
+
+    $component->assertSee('Codice della tua app authenticator');
+
     assertGuest();
     // Il token NON è consumato dalla semplice apertura della challenge (#76).
     $instance = $component->instance();

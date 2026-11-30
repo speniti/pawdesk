@@ -101,7 +101,7 @@ class RegenerateAppAuthenticationRecoveryCodesAction
                             $user = Filament::auth()->user();
 
                             if (! $user instanceof HasAppAuthentication) {
-                                $fail('Il codice non è valido.');
+                                $fail('Il codice non è valido. Riprova.');
 
                                 return;
                             }
@@ -112,7 +112,7 @@ class RegenerateAppAuthenticationRecoveryCodesAction
                                 return;
                             }
 
-                            $fail('Il codice non è valido.');
+                            $fail('Il codice non è valido. Riprova.');
                         };
                     }),
                 TextInput::make('recoveryCode')
@@ -198,10 +198,13 @@ class RegenerateAppAuthenticationRecoveryCodesAction
                             ))
                                 ->size('xs'),
                             Text::make(fn (): Htmlable => new HtmlString(
-                                'Fai clic per'.
+                                // Frase identica alla variante dello step
+                                // recovery del setup: un solo copy per entrambi
+                                // i contesti, come nel vendor (#76).
+                                'Fai clic su '.
                                 ' '.
                                 Action::make('copy')
-                                    ->label('copiare')
+                                    ->label('Copia i codici')
                                     ->link()
                                     ->alpineClickHandler('
                                         window.navigator.clipboard.writeText('.Js::from(implode(PHP_EOL, $arguments['recoveryCodes'])).')
@@ -214,13 +217,13 @@ class RegenerateAppAuthenticationRecoveryCodesAction
                                 'oppure'.
                                 ' '.
                                 Action::make('download')
-                                    ->label('scaricare')
+                                    ->label('Scarica i codici')
                                     ->link()
                                     ->url('data:application/octet-stream,'.urlencode(implode(PHP_EOL, $arguments['recoveryCodes'])))
                                     ->extraAttributes(['download' => 'recovery-codes.txt'])
                                     ->toHtml().
                                 ' '.
-                                'tutti i codici in una volta.'
+                                'per salvarli tutti in una volta.'
                             )),
                         ])
                             ->dense(),

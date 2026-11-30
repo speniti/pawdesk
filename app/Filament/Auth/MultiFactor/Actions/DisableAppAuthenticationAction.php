@@ -91,7 +91,7 @@ class DisableAppAuthenticationAction
                             $user = Filament::auth()->user();
 
                             if (! $user instanceof HasAppAuthentication) {
-                                $fail('Il codice non è valido.');
+                                $fail('Il codice non è valido. Riprova.');
 
                                 return;
                             }
@@ -102,7 +102,7 @@ class DisableAppAuthenticationAction
                                 return;
                             }
 
-                            $fail('Il codice non è valido.');
+                            $fail('Il codice non è valido. Riprova.');
                         };
                     }),
                 TextInput::make('recoveryCode')

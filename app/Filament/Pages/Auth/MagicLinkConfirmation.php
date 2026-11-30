@@ -148,8 +148,8 @@ class MagicLinkConfirmation extends SimplePage
     public function getSubheading(): string|Htmlable|null
     {
         return $this->challengeIdentity !== null
-            ? 'Inserisci il codice della tua app authenticator.'
-            : 'Clicca sul pulsante per accedere.';
+            ? 'Ultimo passaggio: conferma con la tua app authenticator.'
+            : 'Fai clic sul pulsante per accedere.';
     }
 
     public function getTitle(): string|Htmlable

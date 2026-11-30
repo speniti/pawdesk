@@ -17,6 +17,14 @@ class Dashboard extends BaseDashboard
 
     protected static ?string $title = 'Calendario';
 
+    // L'area header widgets usa 2 colonne di default (vendor): con 1 il banner
+    // governa l'intera larghezza a OGNI breakpoint — il macro gridColumn del
+    // vendor mappa 'full' solo su lg (>=1024px), sotto resterebbe mezza larghezza.
+    public function getHeaderWidgetsColumns(): int|array
+    {
+        return 1;
+    }
+
     /** @return array<class-string> */
     protected function getHeaderWidgets(): array
     {
