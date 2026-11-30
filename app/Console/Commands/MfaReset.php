@@ -18,7 +18,8 @@ class MfaReset extends Command
     protected $signature = 'pawdesk:mfa-reset
         {user : ID o email dell\'utente}
         {--force : Salta la conferma interattiva (per automazione)}
-        {--reason= : Motivo da registrare nell\'audit log}';
+        {--reason= : Motivo da registrare nell\'audit log}
+        {--operator= : Nome dell\'operatore che ha eseguito il reset (audit log)}';
 
     public function handle(): int
     {
@@ -52,6 +53,7 @@ class MfaReset extends Command
             'user_id' => $user->getKey(),
             'email_sha1' => hash('sha1', $user->email),
             'reason' => (string) ($this->option('reason') ?? ''),
+            'operator' => $this->option('operator'),
         ]);
 
         $user->notify(new MfaResetNotification());

@@ -29,14 +29,34 @@ test('mfa reset clears the secret and the recovery codes', function () {
         ->and($user->fresh()->app_authentication_recovery_codes)->toBeNull();
 
     // Payload audit log pinnato: id numerico, hash SHA-1 dell'email (mai la
-    // PII in chiaro) e reason assente = stringa vuota (#21, #76).
+    // PII in chiaro), reason assente = stringa vuota e operator assente =
+    // null (#21, #76).
     $log->shouldHaveReceived('info')->once()->with('mfa-reset eseguito', [
         'user_id' => $user->getKey(),
         'email_sha1' => hash('sha1', $user->email),
         'reason' => '',
+        'operator' => null,
     ]);
 
     Notification::assertSentTo($user, MfaResetNotification::class);
+});
+
+test('mfa reset audit log records the operator when provided', function () {
+    // Un tool escrowato che disattiva il fattore forte dell'account deve
+    // poter registrare CHI ha eseguito l'operazione, non solo il perché
+    // (review laravel-specialist 30/11/2026, spec §3.6, #76).
+    $user = User::factory()->withMfa()->create();
+    $log = Log::spy();
+
+    artisan('pawdesk:mfa-reset', ['user' => (string) $user->getKey(), '--force' => true, '--operator' => 'simone.peniti'])
+        ->assertSuccessful();
+
+    $log->shouldHaveReceived('info')->once()->with('mfa-reset eseguito', [
+        'user_id' => $user->getKey(),
+        'email_sha1' => hash('sha1', $user->email),
+        'reason' => '',
+        'operator' => 'simone.peniti',
+    ]);
 });
 
 test('mfa reset notifies the pending email address too', function () {
