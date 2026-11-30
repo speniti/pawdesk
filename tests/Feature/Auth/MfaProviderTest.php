@@ -94,10 +94,12 @@ test('no mfa action schema contains a password field', function () {
         // (array<Action>): nessuna assert di narrowing serve qui.
         $action = $actions[$index];
 
-        // L'ordine del provider è SetUp, Regenerate, Disable: il nome verificato
-        // qui lega il pin all'action giusta anche se l'ordine cambiasse.
-        expect($action->getName())->toBe($actionName)
-            ->and($action->getLabel())->toBeString();
+        // L'ordine del provider è SetUp, Regenerate, Disable e il pairing è
+        // POSIZIONALE ($actions[$index] contro l'action montata al medesimo
+        // indice): un cambio d'ordine in getActions() rompe il pin — voluto,
+        // la UI di management renderizza in quest'ordine (correzione
+        // review test-automator 30/11/2026, #76).
+        expect($action->getName())->toBe($actionName);
 
         expect(mfaFieldNamesRecursively($component, 0))->not->toContain('password');
     }

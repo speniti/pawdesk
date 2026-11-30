@@ -5,8 +5,9 @@ declare(strict_types=1);
 use App\Filament\Pages\Auth\MagicLinkConfirmation;
 use App\Models\User;
 use App\Services\MagicLinkService;
-use Illuminate\Support\Carbon;
+use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
 
 use function Pest\Laravel\assertAuthenticatedAs;
@@ -59,18 +60,25 @@ test('a valid code completes the login and regenerates the session', function ()
         ->and($user->fresh()->email_verified_at)->not->toBeNull();
 });
 
-test('the same timestep cannot be replayed on a second challenge', function () {
+test('the same code cannot be replayed on a second challenge', function () {
     ['user' => $user, 'provider' => $provider] = challengeUser();
 
-    // Tempo congelato: entrambi i getCurrentCode cadono DETERMINISTICAMENTE
-    // nello stesso timestep da 30 secondi — il test non dipende più dal
-    // confine timestep attraversato durante l'esecuzione (#15, #76).
-    Carbon::setTestNow(Carbon::now());
+    // Il CODICE viene catturato UNA volta e riusato identico nella seconda
+    // challenge: è la semantica vera del test ("lo stesso codice non può
+    // essere riplayato") ed è DETERMINISTICO. La vecchia versione generava
+    // il codice due volte fidando in Carbon::setTestNow — che NON congela
+    // il timestep di Google2FA, il quale legge time() grezzo
+    // (vendor/pragmarx/google2fa, Google2FA::getTimestamp): se il test
+    // attraversava il confine dei 30s, il secondo codice era di una finestra
+    // successiva e il vendor lo ACCETTAVA — falso allarme periodico
+    // mascherato da regressione anti-replay (review test-automator
+    // 30/11/2026, #76).
+    $code = $provider->getCurrentCode($user);
 
-    // Primo accesso: il timestep del codice viene accettato e registrato.
+    // Primo accesso: la finestra del codice viene accettata e registrata.
     $firstToken = issueToken($user);
     Livewire::test(MagicLinkConfirmation::class, ['token' => $firstToken])
-        ->set('data.app.code', $provider->getCurrentCode($user))
+        ->set('data.app.code', $code)
         ->call('submitChallenge');
     assertAuthenticatedAs($user);
     // Il primo accesso ha autenticato nella stessa sessione di test: serve
@@ -78,17 +86,16 @@ test('the same timestep cannot be replayed on a second challenge', function () {
     // l'utente ancora autenticato indipendentemente dall'esito della challenge.
     auth()->logout();
 
-    // Secondo accesso con LO STESSO codice (stesso timestep): rifiutato per anti-replay.
+    // Secondo accesso con LO STESSO codice: verifyKeyNewer parte dalla
+    // finestra successiva all'ultima accettata, quindi il replay è rifiutato
+    // a prescindere dall'orologio (finestra vendor ±8 ≈ 4 minuti, ben oltre
+    // la durata del test).
     $secondToken = issueToken($user);
     Livewire::test(MagicLinkConfirmation::class, ['token' => $secondToken])
-        ->set('data.app.code', $provider->getCurrentCode($user))
+        ->set('data.app.code', $code)
         ->call('submitChallenge');
 
     assertGuest();
-
-    // Ripristino dell'orologio reale: nessuna fuoriuscita dal test (pattern
-    // RevenueChartTest: setTestNow() senza argomenti in coda al test).
-    Carbon::setTestNow();
 });
 
 test('a recovery code completes the challenge and is burned', function () {
@@ -130,6 +137,44 @@ test('five failures invalidate the challenge and keep the token intact', functio
         ->and(app(MagicLinkService::class)->isValid($token))->toBeTrue();
 
     $log->shouldHaveReceived('warning')->atLeast()->once();
+
+    // Doppio canale del messaggio: il flash è il canale che sopravvive al
+    // redirect pieno e il ponte Login::getSubheading lo renderizza (pin
+    // simmetrico al ramo redirectUnknownToken, review test-automator
+    // 30/11/2026, #76).
+    $component->assertSessionHas('danger', 'Troppi tentativi. Richiedi un nuovo link per continuare.');
+});
+
+test('a limiter already tripped at entry invalidates the challenge and keeps the token intact', function () {
+    ['user' => $user, 'provider' => $provider] = challengeUser();
+    $token = issueToken($user);
+
+    // Pre-hit manuale della chiave vendor del challenge limiter (vendor
+    // MultiFactorChallenge::getRateLimiterKey): il submit trova
+    // isRateLimited() già true ALL'INGRESSO, prima di qualunque verifica —
+    // anche di un codice VALIDO. È il ramo che un riordino di
+    // submitChallenge potrebbe muovere silenziosamente (gap segnalato da
+    // laravel-specialist, coperto da review test-automator 30/11/2026, #76).
+    $rateLimitKey = 'filament:auth:multi_factor_challenge:rate_limit:'.Filament::getUserScopedAuthIdentifier($user);
+
+    foreach (range(1, 5) as $attempt) {
+        RateLimiter::hit($rateLimitKey, 60);
+    }
+
+    $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
+        ->set('data.app.code', $provider->getCurrentCode($user))
+        ->call('submitChallenge')
+        ->assertRedirect('/login')
+        ->assertSessionHas('danger', 'Troppi tentativi. Richiedi un nuovo link per continuare.');
+
+    assertGuest();
+
+    $instance = $component->instance();
+
+    assert($instance instanceof MagicLinkConfirmation);
+
+    expect($instance->challengeIdentity)->toBeNull()
+        ->and(app(MagicLinkService::class)->isValid($token))->toBeTrue();
 });
 
 test('submitting a challenge without identity redirects to login', function () {
@@ -140,7 +185,7 @@ test('submitting a challenge without identity redirects to login', function () {
 
     Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
         ->call('submitChallenge')
-        ->assertRedirect();
+        ->assertRedirect('/login');
 
     assertGuest();
     expect(app(MagicLinkService::class)->isValid($token))->toBeTrue();
@@ -157,7 +202,7 @@ test('an expired token mid-challenge redirects to login without login', function
     $component
         ->set('data.app.code', $provider->getCurrentCode($user))
         ->call('submitChallenge')
-        ->assertRedirect()
+        ->assertRedirect('/login')
         // Il redirect passa da redirectUnknownToken(): notifica Filament
         // (macro vendor assertNotified, match sul title) col messaggio neutro
         // che non rivela se il link è scaduto o già usato (#16, #76).
@@ -195,7 +240,7 @@ test('an identity carrying a foreign token cannot complete the challenge', funct
         ->set('token', $otherToken)
         ->set('data.app.code', $provider->getCurrentCode($user))
         ->call('submitChallenge')
-        ->assertRedirect();
+        ->assertRedirect('/login');
 
     assertGuest();
     expect(app(MagicLinkService::class)->isValid($token))->toBeTrue()

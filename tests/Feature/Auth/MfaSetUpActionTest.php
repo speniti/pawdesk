@@ -156,3 +156,35 @@ test('setup is rejected with an invalid code', function () {
 
     expect($this->admin->fresh()->app_authentication_secret)->toBeNull();
 });
+
+test('setup arguments cannot be replayed by a different account', function () {
+    // Gli argomenti cifrati del setup (secret + recovery codes + userKey)
+    // non possono passare tra account: montati da un admin, devono essere
+    // inutilizzabili da un altro utente autenticato. È l'unico ramo di
+    // ownership dell'unico flusso che trasporta secret in argomenti — senza
+    // pin, un refactor che rompa il check passerebbe verde con un enroll
+    // sull'account sbagliato (review test-automator 30/11/2026, #76).
+    actingAs($this->admin);
+    bootFilamentPanel($this->tenant);
+
+    $component = Livewire::test(Profile::class)->instance();
+
+    assert($component instanceof Profile);
+
+    mfaMountSetUpAction($component);
+
+    // Secondo utente SENZA MFA: l'action closure legge Filament::auth()->user()
+    // al momento della CALL, quindi la guard userKey deve rifiutare l'execute.
+    $other = User::factory()->admin()->forTenant($this->tenant)->create();
+
+    actingAs($other);
+
+    mfaSetCode($component, (new Google2FA)->getCurrentOtp(MFA_TEST_SECRET));
+
+    $component->callMountedAction();
+
+    expect($other->fresh()->app_authentication_secret)->toBeNull()
+        ->and($other->fresh()->app_authentication_recovery_codes)->toBeNull()
+        ->and($this->admin->fresh()->app_authentication_secret)->toBeNull()
+        ->and($this->admin->fresh()->app_authentication_recovery_codes)->toBeNull();
+});
