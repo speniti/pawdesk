@@ -164,7 +164,11 @@ class RegenerateAppAuthenticationRecoveryCodesAction
             })
             ->modalSubmitAction(fn (Action $action) => $action
                 ->label('Rigenera')
-                ->color('danger'))
+                ->color('danger')
+                // Icona coerente col link della card (freccia di ciclo) e con
+                // i pulsanti "Attiva"/"Disattiva": ogni conferma MFA nel
+                // profilo porta la propria icona (#76).
+                ->icon(Heroicon::OutlinedArrowPath))
             ->action(function (Action $action, HasActions $livewire) use ($appAuthentication): void {
                 $recoveryCodes = $appAuthentication->generateRecoveryCodes();
 

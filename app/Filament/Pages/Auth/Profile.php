@@ -12,6 +12,7 @@ use Filament\Actions\Action;
 use Filament\Auth\Pages\EditProfile;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Schemas\Components\Callout;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -35,9 +36,19 @@ class Profile extends EditProfile
     {
         return $schema
             ->components([
-                ...$this->pendingEmailChangeCallout(),
-                $this->getNameFormComponent(),
-                $this->getEmailFormComponent(),
+                // La card "Dati personali" dà all'area identità lo stesso
+                // contenitore della sezione MFA vendor sotto (etichetta
+                // overline + box secondario): due aree distinte invece di
+                // campi nudi seguiti da una card sparsa (#76).
+                Section::make()
+                    ->label('Dati personali')
+                    ->description('Il nome e l\'indirizzo email con cui accedi al pannello: cambiare email richiede la conferma tramite link inviato al nuovo indirizzo.')
+                    ->secondary()
+                    ->schema([
+                        ...$this->pendingEmailChangeCallout(),
+                        $this->getNameFormComponent(),
+                        $this->getEmailFormComponent(),
+                    ]),
             ]);
     }
 

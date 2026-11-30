@@ -5,6 +5,12 @@
 // essere replicata, altrimenti ricade sull'inglese). Allinea il vocabolario
 // alla terminologia dell'app — "app authenticator", "codice di recupero",
 // "Attiva/Disattiva" — usata da wizard e modali MFA (#76).
+//
+// Chiave APP-SPECIFICA (fuori dal file vendor): management_schema.actions.
+// below_content_inactive — testo dell'empty state quando la MFA non è
+// attiva; la chiave vendor below_content resta per lo stato attivo. Il
+// provider app-space (PawDeskAppAuthentication::getManagementSchemaComponents)
+// sceglie la chiave in base allo stato (#76).
 
 return [
 
@@ -14,11 +20,22 @@ return [
 
             'label' => 'App authenticator',
 
-            'below_content' => 'Utilizza un\'app sicura per generare un codice temporaneo per la verifica dell\'accesso.',
+            // Stato attivo: come funziona il secondo fattore e che ruolo
+            // hanno i codici di recupero già consegnati.
+            'below_content' => 'Ogni accesso chiede anche il codice a tempo dalla tua app authenticator: se non puoi usare l\'app, entra con uno dei tuoi codici di recupero.',
+
+            // Stato inattivo (chiave app, non nel file vendor): empty state
+            // opt-in — cosa succede senza MFA e cosa si ottiene attivandola,
+            // senza allarmismi; stessa terminologia del banner dashboard
+            // ("casella email", "autenticazione a due fattori") (#76).
+            'below_content_inactive' => 'Attivandola, oltre al link inviato alla tua casella email ti verrà chiesto anche il codice a tempo dalla tua app authenticator: una casella compromessa da sola non basterà più per accedere. Al termine ricevi dei codici di recupero da conservare al sicuro.',
 
             'messages' => [
                 'enabled' => 'Attiva',
-                'disabled' => 'Disattivata',
+                // "Non attiva" (stato) e non "Disattivata" (azione mai
+                // compiuta): è MFA opt-in e il badge non deve suggerire una
+                // perdita. I verbi restano sui pulsanti: Attiva/Disattiva.
+                'disabled' => 'Non attiva',
             ],
 
         ],

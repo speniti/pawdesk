@@ -153,7 +153,11 @@ class DisableAppAuthenticationAction
                 $rateLimitAuthenticationAttempt($getCodeStatePath($mountedActionSchema));
             })
             ->modalSubmitAction(fn (Action $action) => $action
-                ->label('Disattiva'))
+                ->label('Disattiva')
+                // Icona coerente col link della card (lucchetto aperto) e con
+                // il pulsante "Attiva" del setup: ogni conferma MFA nel
+                // profilo porta la propria icona (#76).
+                ->icon(Heroicon::OutlinedLockOpen))
             ->action(function () use ($appAuthentication, $isRecoverable): void {
                 /** @var Authenticatable&HasAppAuthentication&HasAppAuthenticationRecovery $user */
                 $user = Filament::auth()->user();

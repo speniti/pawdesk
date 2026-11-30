@@ -103,7 +103,11 @@ class SetUpAppAuthenticationAction
             ->label('Attiva autenticazione a due fattori')
             ->color('primary')
             ->icon(FilamentIcon::resolve(PanelsIconAlias::AUTH_MULTI_FACTOR_APP_ACTIONS_SET_UP) ?? Heroicon::LockClosed)
-            ->link()
+            // Pulsante e non link (le action di manutenzione sotto restano
+            // link): nella card da vuoto è l'unico invito all'azione e deve
+            // avere il peso visivo di una CTA primaria, come nei resource
+            // del design system (#76).
+            ->button()
             ->mountUsing(function (HasActions $livewire, Schema $schema) use ($appAuthentication): void {
                 $schema->fill();
 
@@ -126,7 +130,17 @@ class SetUpAppAuthenticationAction
             ->modalDescription(new HtmlString(Blade::render(
                 'Proteggi il tuo account con un codice a tempo dalla tua app authenticator. La casella email resta il primo fattore: la MFA ne copre la compromissione.',
             )))
-            ->modifyWizardUsing(fn (Wizard $wizard) => $wizard->hiddenHeader())
+            ->modifyWizardUsing(function (Wizard $wizard): void {
+                $wizard
+                    // Header nascosto: il flusso è lineare (QR → codici di
+                    // recupero) e la numerica appesantirebbe il modal.
+                    ->hiddenHeader()
+                    // Frecce direzionali sui pulsanti del wizard: dettaglio
+                    // nativo del design system, nextAction/previousAction sono
+                    // i punti di estensione pubblici del Wizard vendor (#76).
+                    ->nextAction(fn (Action $action) => $action->icon(Heroicon::OutlinedChevronRight))
+                    ->previousAction(fn (Action $action) => $action->icon(Heroicon::OutlinedChevronLeft));
+            })
             ->steps(fn (Action $action): array => [
                 Step::make('app')
                     ->label('App authenticator')
