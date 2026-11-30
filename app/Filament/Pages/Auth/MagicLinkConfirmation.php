@@ -57,7 +57,10 @@ class MagicLinkConfirmation extends SimplePage
     /**
      * Identità della challenge risolta con il confronto vendor hash_equals:
      * la proprietà è cifrata e Locked, ma il userKey viene comunque verificato
-     * contro l'utente ricaricato dal DB.
+     * contro l'utente ricaricato dal DB. Il token nell'identità è riverificato
+     * contro il token della pagina: un'identità (pur valida per utente e userKey)
+     * portante un token estraneo non deve poter completare QUESTA challenge
+     * né consumare il token reale — fail-closed su redirectUnknownToken (#76).
      */
     public function challengeUser(): ?User
     {
@@ -71,6 +74,7 @@ class MagicLinkConfirmation extends SimplePage
         if (
             $user === null
             || ! hash_equals((string) Filament::getUserScopedAuthIdentifier($user), (string) ($data['userKey'] ?? ''))
+            || ! hash_equals((string) ($data['token'] ?? ''), (string) $this->token)
         ) {
             return null;
         }
@@ -163,6 +167,10 @@ class MagicLinkConfirmation extends SimplePage
             redirect()
                 ->to(Filament::getLoginUrl() ?? '/')
                 ->with('danger', 'Link non valido o scaduto. Richiedine uno nuovo.');
+
+            // Token invalido: la pagina non deve proseguire il mount né
+            // renderizzare la challenge — interrompe qui (#17, #76).
+            return;
         }
     }
 
@@ -191,6 +199,11 @@ class MagicLinkConfirmation extends SimplePage
         $challengeSchema = $this->getSchema('challengeForm');
 
         if ($challengeSchema === null) {
+            // Configurazione rotta (schema assente): il comportamento resta
+            // fail-closed ma con feedback esplicito, non un ritorno silenzioso
+            // che appare come un click morto (#14, #76).
+            $this->redirectUnknownToken();
+
             return;
         }
 

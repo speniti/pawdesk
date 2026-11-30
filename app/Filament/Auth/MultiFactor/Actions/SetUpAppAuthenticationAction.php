@@ -21,6 +21,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\Components\Wizard;
 use Filament\Schemas\Components\Wizard\Step;
+use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontFamily;
 use Filament\Support\Enums\FontWeight;
@@ -193,24 +194,47 @@ class SetUpAppAuthenticationAction
                         Text::make(function () use ($action, $getRecoveryCodes): Htmlable {
                             $recoveryCodes = $getRecoveryCodes($action);
 
+                            // Struttura vendor recovery-codes-modal-content
+                            // actions.0/1/2 ("Click to copy or download all
+                            // the codes at once.") in italiano naturale (#4, #76).
                             return new HtmlString(
-                                Action::make('copy')
+                                'Fai clic su '
+                                .Action::make('copy')
                                     ->label('Copia i codici')
                                     ->link()
                                     ->alpineClickHandler('window.navigator.clipboard.writeText('.Js::from(implode(PHP_EOL, $recoveryCodes)).'); $tooltip('.Js::from('Codici copiati').', { theme: $store.theme });')
                                     ->toHtml()
-                                .' '
+                                .' oppure '
                                 .Action::make('download')
                                     ->label('Scarica i codici')
                                     ->link()
                                     ->url('data:application/octet-stream,'.urlencode(implode(PHP_EOL, $recoveryCodes)))
                                     ->extraAttributes(['download' => 'recovery-codes.txt'])
                                     ->toHtml()
+                                .' per salvarli tutti in una volta.'
                             );
                         }),
                     ])
                     ->visible($appAuthentication->isRecoverable()),
             ])
+            // Secondo canale del limiter, come nel vendor e nella action di
+            // disattivazione app-space: anche il submit del wizard intero
+            // ripassa dal rate limit sul state path del campo code (#2, #76).
+            ->beforeFormValidated(function (HasActions&HasSchemas $livewire) use ($getCodeStatePath, $rateLimitCodeAttempt): void {
+                $mountedActionSchemaName = $livewire->getMountedActionSchemaName();
+
+                if ($mountedActionSchemaName === null) {
+                    throw new LogicException('The mounted app authentication setup schema could not be found.');
+                }
+
+                $mountedActionSchema = $livewire->getSchema($mountedActionSchemaName);
+
+                if ($mountedActionSchema === null) {
+                    throw new LogicException('The mounted app authentication setup schema could not be found.');
+                }
+
+                $rateLimitCodeAttempt($getCodeStatePath($mountedActionSchema));
+            })
             ->modalSubmitAction(fn (Action $action) => $action->label('Attiva'))
             ->action(function (array $arguments) use ($appAuthentication, $getEncryptedArguments): void {
                 /** @var Authenticatable&HasAppAuthentication&HasAppAuthenticationRecovery $user */
@@ -231,8 +255,16 @@ class SetUpAppAuthenticationAction
                     $appAuthentication->saveSecret($user, $secret);
 
                     if ($appAuthentication->isRecoverable()) {
+                        // Ramo di persistenza senza fallback silenzioso: un
+                        // provider recoverable che riceve argomenti cifrati
+                        // privi dei recovery codes è una configurazione rotta
+                        // — fallire esplicito, non salvare zero codici (#3, #76).
+                        if (! isset($encrypted['recoveryCodes'])) {
+                            throw new LogicException('The recovery codes could not be found in the encrypted app authentication setup arguments.');
+                        }
+
                         /** @var array<string> $recoveryCodes */
-                        $recoveryCodes = $encrypted['recoveryCodes'] ?? [];
+                        $recoveryCodes = $encrypted['recoveryCodes'];
 
                         $appAuthentication->saveRecoveryCodes($user, $recoveryCodes);
                     }
