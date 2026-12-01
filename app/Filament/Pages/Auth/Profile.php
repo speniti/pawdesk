@@ -10,6 +10,7 @@ use App\Notifications\EmailChangeNoticeNotification;
 use App\Services\PendingEmailService;
 use Filament\Actions\Action;
 use Filament\Auth\Pages\EditProfile;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Section;
@@ -44,20 +45,39 @@ class Profile extends EditProfile
 
     public function form(Schema $schema): Schema
     {
+        // La regola sta dove si agisce: sotto il campo email, non nella
+        // descrizione della sezione (che deve solo dire cosa contiene la
+        // card) (#76). Il vendor tipa il ritorno come Component: il campo
+        // reale è un TextInput (EditProfile::getEmailFormComponent), assert
+        // per il narrowing richiesto da phpstan (#76).
+        $emailFormComponent = $this->getEmailFormComponent();
+
+        assert($emailFormComponent instanceof TextInput);
+
         return $schema
             ->components([
-                // La card "Dati personali" dà all'area identità lo stesso
-                // contenitore della sezione MFA vendor sotto (etichetta
-                // overline + box secondario): due aree distinte invece di
-                // campi nudi seguiti da una card sparsa (#76).
-                Section::make()
-                    ->label('Dati personali')
-                    ->description('Il nome e l\'indirizzo email con cui accedi al pannello: cambiare email richiede la conferma tramite link inviato al nuovo indirizzo.')
+                // La pagina legge in DUE TEMPI con silhouette diverse, perché
+                // identità e sicurezza hanno pesi diversi: l'identità usa il
+                // layout aside (intestazione+descrizione a sinistra, card a
+                // destra) — lo stesso idioma "settings" di Impostazioni negozio
+                // (TenantSettingsForm) — mentre la sezione MFA vendor sotto
+                // resta overline + card compatta a tutta larghezza. L'unità
+                // visiva è garantita dal materiale condiviso (card grigia
+                // inset: il layout simple del vendor è già un pannello bianco,
+                // una card bianca su bianco non esisterebbe visivamente).
+                // L'icona utente segnala "questa colonna parla di te": icona
+                // solo se porta significato, mai decorazione (#76).
+                Section::make('Dati personali')
+                    ->description('Il nome e l\'indirizzo email con cui accedi al pannello.')
+                    ->icon(Heroicon::OutlinedUser)
+                    ->aside()
                     ->secondary()
+                    ->columns(2)
                     ->schema([
                         ...$this->pendingEmailChangeCallout(),
                         $this->getNameFormComponent(),
-                        $this->getEmailFormComponent(),
+                        $emailFormComponent
+                            ->belowContent('Il cambio richiede la conferma tramite link inviato al nuovo indirizzo.'),
                     ]),
             ]);
     }
@@ -155,6 +175,9 @@ class Profile extends EditProfile
         return [
             Callout::make()
                 ->warning()
+                // A tutta larghezza della card: con i campi su due colonne
+                // il callout non si restringerebbe a mezza card (#76).
+                ->columnSpanFull()
                 ->heading('Cambio email in attesa di conferma')
                 ->footer(Text::make(sprintf(
                     'È in attesa di conferma un cambio verso %s. Il cambio verrà applicato solo dopo aver confermato il link inviato al nuovo indirizzo; il link scade dopo %d minuti.',
