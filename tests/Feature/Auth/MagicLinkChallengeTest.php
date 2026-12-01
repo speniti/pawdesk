@@ -51,7 +51,7 @@ test('a valid code completes the login and regenerates the session', function ()
     $before = session()->getId();
 
     Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
-        ->set('data.app.code', $provider->getCurrentCode($user))
+        ->set('data.app.digits', mb_str_split($provider->getCurrentCode($user)))
         ->call('submitChallenge');
 
     assertAuthenticatedAs($user);
@@ -78,7 +78,7 @@ test('the same code cannot be replayed on a second challenge', function () {
     // Primo accesso: la finestra del codice viene accettata e registrata.
     $firstToken = issueToken($user);
     Livewire::test(MagicLinkConfirmation::class, ['token' => $firstToken])
-        ->set('data.app.code', $code)
+        ->set('data.app.digits', mb_str_split($code))
         ->call('submitChallenge');
     assertAuthenticatedAs($user);
     // Il primo accesso ha autenticato nella stessa sessione di test: serve
@@ -92,7 +92,7 @@ test('the same code cannot be replayed on a second challenge', function () {
     // la durata del test).
     $secondToken = issueToken($user);
     Livewire::test(MagicLinkConfirmation::class, ['token' => $secondToken])
-        ->set('data.app.code', $code)
+        ->set('data.app.digits', mb_str_split($code))
         ->call('submitChallenge');
 
     assertGuest();
@@ -122,7 +122,7 @@ test('five failures invalidate the challenge and keep the token intact', functio
 
     foreach (range(1, 5) as $attempt) {
         $component
-            ->set('data.app.code', '000000')
+            ->set('data.app.digits', mb_str_split('000000'))
             ->call('submitChallenge');
     }
 
@@ -162,7 +162,7 @@ test('a limiter already tripped at entry invalidates the challenge and keeps the
     }
 
     $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token])
-        ->set('data.app.code', $provider->getCurrentCode($user))
+        ->set('data.app.digits', mb_str_split($provider->getCurrentCode($user)))
         ->call('submitChallenge')
         ->assertRedirect('/login')
         ->assertSessionHas('danger', 'Troppi tentativi. Richiedi un nuovo link per continuare.');
@@ -200,7 +200,7 @@ test('an expired token mid-challenge redirects to login without login', function
     $this->travel(16)->minutes();
 
     $component
-        ->set('data.app.code', $provider->getCurrentCode($user))
+        ->set('data.app.digits', mb_str_split($provider->getCurrentCode($user)))
         ->call('submitChallenge')
         ->assertRedirect('/login')
         // Il redirect passa da redirectUnknownToken(): notifica Filament
@@ -238,7 +238,7 @@ test('an identity carrying a foreign token cannot complete the challenge', funct
     // — per questo il divergence si crea sul lato token di pagina (#13, #76).
     $component
         ->set('token', $otherToken)
-        ->set('data.app.code', $provider->getCurrentCode($user))
+        ->set('data.app.digits', mb_str_split($provider->getCurrentCode($user)))
         ->call('submitChallenge')
         ->assertRedirect('/login');
 

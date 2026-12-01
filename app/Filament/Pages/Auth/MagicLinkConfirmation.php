@@ -18,9 +18,12 @@ use Filament\Pages\SimplePage;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Group;
-use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\FontWeight;
+use Filament\Support\Enums\TextSize;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Log;
@@ -57,16 +60,6 @@ class MagicLinkConfirmation extends SimplePage
             return $schema->components([]);
         }
 
-        // Il campo codice è un TextInput STANDARD e NON il OneTimeCodeInput
-        // vendor: il suo binding passa da $wire.$entangle (deferred) che in
-        // questa pagina NON sincronizza mai — le cifre restano lato client e
-        // la submit arriva con data: [] → "validation.required" silenzioso
-        // (riprodotto e strumentato in browser: Alpine aveva il codice,
-        // Livewire data: []). Il wire:model standard dei campi Filament si
-        // sincronizza col commit del wire:submit (meccanismo collaudato dal
-        // campo email della login) e sopravvive agli upgrade vendor (#76).
-        // State path IDENTICI al vendor (data.app.*) per compatibilità test.
-        //
         // Visibilità e required leggono la PROPRIETÀ Livewire ($this->data)
         // e non $get: le chiavi fantasma (useRecoveryCode non è un campo) e
         // i campi nascosti NON vengono idratati nello stato schema — $get
@@ -74,49 +67,103 @@ class MagicLinkConfirmation extends SimplePage
         // schema state {"app":{"code":null}} con useRecoveryCode impostato).
         $recoveryMode = fn (): bool => (bool) ($this->data['app']['useRecoveryCode'] ?? false);
 
+        // Campo segmentato APP-SPACE (1 input per cifra, look richiesto dal
+        // titolare). STORIA completa: il OneTimeCodeInput vendor ha il look
+        // identico ma il suo canale entangle è ROTTO su questa pagina con
+        // Livewire 4.4.10 — deferred E live: commit sul componente giusto
+        // (fi-simple-page), nessun errore JS, Alpine aggiornato, eppure
+        // $wire.data non riceve mai il valore (strumentato nel browser
+        // 30/11–01/12/2026 con hook('commit') e $data dell'Alpine scope).
+        // wire:model è l'unico canale collaudato qui. Le cifre vivono in
+        // data.app.digits.0..5; la verifica del codice COMPLETO è attaccata
+        // alla prima cifra. Candidato a segnalazione upstream Filament (#76).
+        $codeIsBlank = fn (): bool => collect($this->data['app']['digits'] ?? [])->every(
+            fn (mixed $digit): bool => blank($digit),
+        );
+
+        // Avanzamento automatico: una cifra digitata porta il focus alla
+        // casella successiva; backspace su una casella vuota torna alla
+        // precedente; un valore multi-carattere (paste, autofill OTP del
+        // browser) si distribuisce su tutte le sei — stesso contratto del
+        // componente vendor. Distribuzione via Event('input') così il
+        // wire:model sincronizza OGNI casella con il canale collaudato.
+        // Gli id deterministici evitano selettori DOM fragili.
+        $digitField = function (int $index) use ($user): TextInput {
+            $digit = TextInput::make("digits.{$index}")
+                ->validationAttribute('codice di verifica')
+                ->hiddenLabel()
+                ->autofocus($index === 0)
+                ->extraInputAttributes([
+                    'id' => 'otp-digit-'.$index,
+                    'data-index' => (string) $index,
+                    'inputmode' => 'numeric',
+                    'autocomplete' => $index === 0 ? 'one-time-code' : 'off',
+                    'aria-label' => 'Codice della tua app authenticator, cifra '.($index + 1).' di 6',
+                    'class' => 'text-center text-lg font-mono',
+                    // Gli handler Alpine usano SOLO apici singoli JS: gli
+                    // attributi extra non vengono escapati dal vendor e un
+                    // doppiapice chiuderebbe l'attributo HTML (debug
+                    // 01/12/2026: JS leakage nel DOM, #76).
+                    'x-on:input' => 'const code = $el.value.replace(/\\D/g, \'\').slice(0, 6); if (code.length > 1) { code.split(\'\').forEach((char, position) => { const input = document.getElementById(\'otp-digit-\' + position); if (input) { input.value = char; input.dispatchEvent(new Event(\'input\', { bubbles: true })); } }); document.getElementById(\'otp-digit-\' + (code.length - 1))?.focus(); } else if ($el.value) { document.getElementById(\'otp-digit-\' + (Number($el.dataset.index) + 1))?.focus(); }',
+                    'x-on:keydown.backspace' => 'if (! $el.value) document.getElementById(\'otp-digit-\' + (Number($el.dataset.index) - 1))?.focus()',
+                ]);
+
+            if ($index === 0) {
+                $digit = $digit
+                    ->required(fn (): bool => blank($this->data['app']['recoveryCode'] ?? null))
+                    ->rule(function () use ($user): Closure {
+                        return function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail) use ($user): void {
+                            $code = implode('', array_map(
+                                fn (mixed $digit): string => (string) ($digit ?? ''),
+                                (array) ($this->data['app']['digits'] ?? []),
+                            ));
+
+                            if (
+                                $code !== ''
+                                && $this->challengeProvider()->verifyCode($code, $this->challengeProvider()->getSecret($user), shouldPreventCodeReuse: true)
+                            ) {
+                                return;
+                            }
+
+                            $fail('Il codice non è valido. Riprova.');
+                        };
+                    })
+                    ->maxLength(1);
+            }
+
+            return $digit;
+        };
+
         return $schema->components([
             Group::make()
                 ->statePath('app')
                 ->schema([
-                    TextInput::make('code')
-                        ->label('Codice della tua app authenticator')
-                        ->autocomplete('one-time-code')
-                        ->inputMode('numeric')
-                        // Il vendor non impone un limite di lunghezza sul
-                        // OneTimeCodeInput: 6 è il default keyLength di
-                        // Google2FA. Se un giorno si cambia keyLength o
-                        // provider, questo hardcode va aggiornato a mano
-                        // (Appendix A — review laravel-specialist 30/11/2026).
-                        ->maxLength(6)
-                        ->autofocus()
-                        ->validationAttribute('codice di verifica')
-                        ->required(fn (): bool => blank($this->data['app']['recoveryCode'] ?? null))
-                        ->rule(function () use ($user): Closure {
-                            return function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail) use ($user): void {
-                                if (blank($value)) {
-                                    return;
-                                }
-
-                                if (
-                                    is_string($value)
-                                    && $this->challengeProvider()->verifyCode($value, $this->challengeProvider()->getSecret($user), shouldPreventCodeReuse: true)
-                                ) {
-                                    return;
-                                }
-
-                                $fail('Il codice non è valido. Riprova.');
-                            };
-                        })
-                        ->belowContent(fn (): Action => Action::make('useRecoveryCode')
+                    // Label visibile del campo segmentato: i sei TextInput non
+                    // hanno label propria, l'accessibilità passa dagli
+                    // aria-label per cifra (identico al gruppo vendor) (#76).
+                    Text::make('Codice della tua app authenticator')
+                        ->size(TextSize::Small)
+                        ->weight(FontWeight::Medium),
+                    Grid::make(6)
+                        ->schema(collect(range(0, 5))->map(fn (int $index): TextInput => $digitField($index))->all())
+                        ->extraAttributes(['class' => 'otp-code-grid max-w-72'])
+                        ->columnSpan('full'),
+                    Actions::make([
+                        // Toggle del modo recovery: mutation diretta del data
+                        // Livewire invece di Set — il link vive in Actions e
+                        // non in belowContent di un campo (nessun vincolo di
+                        // larghezza sotto la prima casella) (#76).
+                        Action::make('useRecoveryCode')
                             ->label('Usa un codice di recupero')
                             ->link()
-                            ->action(fn (Set $set) => $set('useRecoveryCode', true))
-                            ->visible(fn (): bool => $this->challengeProvider()->isRecoverable() && (! $recoveryMode()))),
+                            ->action(fn () => $this->data['app']['useRecoveryCode'] = true)
+                            ->visible(fn (): bool => $this->challengeProvider()->isRecoverable() && (! $recoveryMode())),
+                    ]),
                     TextInput::make('recoveryCode')
                         ->label('Oppure, inserisci un codice di recupero')
                         ->validationAttribute('codice di recupero')
                         ->autocomplete('off')
-                        ->required(fn (): bool => blank($this->data['app']['code'] ?? null))
+                        ->required(fn (): bool => $codeIsBlank())
                         ->rule(function () use ($user): Closure {
                             return function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail) use ($user): void {
                                 if (blank($value)) {
@@ -331,15 +378,24 @@ class MagicLinkConfirmation extends SimplePage
 
         try {
             $challengeSchema->validate();
-        } catch (ValidationException) {
+        } catch (ValidationException $exception) {
             // Errori di validazione già mostrati dal form, messaggio neutro.
             $challenge->hitRateLimiter($user);
 
             if ($challenge->isRateLimited($user)) {
                 $this->invalidateChallenge($user);
+
+                return;
             }
 
-            return;
+            // RE-THROW obbligatorio: Livewire intercetta l'eccezione
+            // rilanciata, mette gli errori nel bag e ri-renderizza il form
+            // con i messaggi sotto i campi. Inghiottirla rendeva il
+            // fallimento SILENZIOSO: submit col codice errato non mostrava
+            // nulla nel browser (debug 01/12/2026 — difetto latente dal T8:
+            // il percorso errato non era mai stato verificato nel browser
+            // reale) (#76).
+            throw $exception;
         }
 
         $this->completeLogin($user);
