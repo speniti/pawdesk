@@ -9,10 +9,14 @@ use App\Notifications\EmailChangeConfirmationNotification;
 use App\Notifications\EmailChangeNoticeNotification;
 use App\Services\PendingEmailService;
 use Filament\Actions\Action;
+use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
 use Filament\Auth\Pages\EditProfile;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Schemas\Components\Callout;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
@@ -43,42 +47,57 @@ class Profile extends EditProfile
 
     private bool $emailChangeRequested = false;
 
+    /**
+     * OVERRIDE DOCUMENTATO del content() vendor (#[Unexposed]): il metodo
+     * vendor costruisce la sezione MFA SENZA supporto per la descrizione e
+     * con una formula visiva diversa dalla sezione identità — il titolare
+     * ha chiesto sezioni UNIFORMI ("stesso componente e breve descrizione",
+     * 01/12/2026). Entrambe le sezioni sono quindi costruite qui con la
+     * STESSA API: label overline + descrizione breve + compact + divided +
+     * secondary. A ogni upgrade Filament confrontare con vendor
+     * EditProfile::content() e getMultiFactorAuthenticationContentComponent()
+     * (Appendix A della spec #76).
+     */
+    public function content(Schema $schema): Schema
+    {
+        return $schema->components([
+            Section::make()
+                ->label('Dati personali')
+                ->description('Il nome e l\'indirizzo email con cui accedi al pannello.')
+                ->compact()
+                ->divided()
+                ->secondary()
+                ->schema([
+                    // Il Form vendor porta con sé i campi (form()) e le
+                    // azioni Salva / Torna alla dashboard in fondo alla
+                    // card (#76).
+                    $this->getFormContentComponent(),
+                ]),
+            $this->getMultiFactorSection(),
+        ]);
+    }
+
     public function form(Schema $schema): Schema
     {
-        // La regola sta dove si agisce: sotto il campo email, non nella
-        // descrizione della sezione (che deve solo dire cosa contiene la
-        // card) (#76). Il vendor tipa il ritorno come Component: il campo
-        // reale è un TextInput (EditProfile::getEmailFormComponent), assert
-        // per il narrowing richiesto da phpstan (#76).
+        // La regola sta dove si agisce: sotto il campo email (Field
+        // belowContent, verificato in vendor Field.php). Il vendor tipa il
+        // ritorno come Component: il campo reale è un TextInput
+        // (EditProfile::getEmailFormComponent), assert per il narrowing
+        // richiesto da phpstan (#76).
         $emailFormComponent = $this->getEmailFormComponent();
 
         assert($emailFormComponent instanceof TextInput);
 
+        // Campi IMPILATI uno sotto l'altro (richiesta titolare
+        // 01/12/2026): niente colonne. La Section "Dati personali" che
+        // incornicia questi campi vive in content() — così è costruita
+        // con la STESSA API della sezione MFA sotto (uniformità) (#76).
         return $schema
             ->components([
-                // La pagina legge in DUE TEMPI con silhouette diverse, perché
-                // identità e sicurezza hanno pesi diversi: l'identità usa il
-                // layout aside (intestazione+descrizione a sinistra, card a
-                // destra) — lo stesso idioma "settings" di Impostazioni negozio
-                // (TenantSettingsForm) — mentre la sezione MFA vendor sotto
-                // resta overline + card compatta a tutta larghezza. L'unità
-                // visiva è garantita dal materiale condiviso (card grigia
-                // inset: il layout simple del vendor è già un pannello bianco,
-                // una card bianca su bianco non esisterebbe visivamente).
-                // L'icona utente segnala "questa colonna parla di te": icona
-                // solo se porta significato, mai decorazione (#76).
-                Section::make('Dati personali')
-                    ->description('Il nome e l\'indirizzo email con cui accedi al pannello.')
-                    ->icon(Heroicon::OutlinedUser)
-                    ->aside()
-                    ->secondary()
-                    ->columns(2)
-                    ->schema([
-                        ...$this->pendingEmailChangeCallout(),
-                        $this->getNameFormComponent(),
-                        $emailFormComponent
-                            ->belowContent('Il cambio richiede la conferma tramite link inviato al nuovo indirizzo.'),
-                    ]),
+                ...$this->pendingEmailChangeCallout(),
+                $this->getNameFormComponent(),
+                $emailFormComponent
+                    ->belowContent('Il cambio richiede la conferma tramite link inviato al nuovo indirizzo.'),
             ]);
     }
 
@@ -153,6 +172,33 @@ class Profile extends EditProfile
         $record->update($data);
 
         return $record;
+    }
+
+    private function getMultiFactorSection(): ?Section
+    {
+        if (! Filament::hasMultiFactorAuthentication()) {
+            return null;
+        }
+
+        $user = Filament::auth()->user();
+
+        assert($user !== null);
+
+        // Corpo VENDOR replicato 1:1 da
+        // EditProfile::getMultiFactorAuthenticationContentComponent()
+        // (provider ordinati per stato, Group con statePath per provider):
+        // l'unica aggiunta è la descrizione breve richiesta dal titolare.
+        return Section::make()
+            ->label(__('filament-panels::auth/pages/edit-profile.multi_factor_authentication.label'))
+            ->description('Il secondo fattore del tuo accesso, oltre alla casella email.')
+            ->compact()
+            ->divided()
+            ->secondary()
+            ->schema(collect(Filament::getMultiFactorAuthenticationProviders())
+                ->sortBy(fn (MultiFactorAuthenticationProvider $provider): int => $provider->isEnabled($user) ? 0 : 1)
+                ->map(fn (MultiFactorAuthenticationProvider $provider): Component => Group::make($provider->getManagementSchemaComponents())
+                    ->statePath($provider->getId()))
+                ->all());
     }
 
     /**

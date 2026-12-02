@@ -71,7 +71,10 @@ class DisableAppAuthenticationAction
             ->label('Disattiva autenticazione a due fattori')
             ->color('danger')
             ->icon(FilamentIcon::resolve(PanelsIconAlias::AUTH_MULTI_FACTOR_APP_ACTIONS_DISABLE) ?? Heroicon::LockOpen)
-            ->link()
+            // Bottone e non link (richiesta titolare 01/12/2026): tutte le
+            // azioni della card MFA hanno lo stesso peso visuale del
+            // pulsante "Attiva" — solo il colore cambia per semantica (#76).
+            ->button()
             ->modalWidth(Width::Medium)
             ->modalIcon(FilamentIcon::resolve(PanelsIconAlias::AUTH_MULTI_FACTOR_APP_ACTIONS_DISABLE_MODAL) ?? Heroicon::OutlinedLockOpen)
             ->modalHeading('Disattiva autenticazione a due fattori')

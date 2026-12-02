@@ -80,7 +80,10 @@ class RegenerateAppAuthenticationRecoveryCodesAction
             ->label('Rigenera codici di recupero')
             ->color('gray')
             ->icon(FilamentIcon::resolve(PanelsIconAlias::AUTH_MULTI_FACTOR_APP_ACTIONS_REGENERATE_RECOVERY_CODES) ?? Heroicon::ArrowPath)
-            ->link()
+            // Bottone e non link (richiesta titolare 01/12/2026): tutte le
+            // azioni della card MFA hanno lo stesso peso visuale del
+            // pulsante "Attiva" — solo il colore cambia per semantica (#76).
+            ->button()
             ->modalWidth(Width::Large)
             ->modalIcon(FilamentIcon::resolve(PanelsIconAlias::AUTH_MULTI_FACTOR_APP_ACTIONS_REGENERATE_RECOVERY_CODES_MODAL) ?? Heroicon::OutlinedArrowPath)
             ->modalIconColor('primary')

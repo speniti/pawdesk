@@ -48,11 +48,11 @@ final class PawDeskAppAuthentication extends AppAuthentication
      * Override della card di gestione MFA nel profilo. Struttura vendor
      * replicata (Filament 5.12, AppAuthentication::getManagementSchemaComponents:
      * component Actions con etichetta, badge di stato in afterLabel e testo
-     * sotto le action) con due deviazioni di design (#76):
-     * - il testo sotto le action è consapevole dello stato: senza MFA è
-     *   l'empty state opt-in (cosa cambia attivandola, senza allarmismi),
-     *   con MFA ricorda come funziona il secondo fattore (chiavi di
-     *   traduzione below_content / below_content_inactive);
+     * consapevole dello stato) con due deviazioni di design (#76):
+     * - il testo sta SOPRA le action (aboveContent): spiegare prima,
+     *   azioni per ultime in fondo alla card (richiesta titolare
+     *   01/12/2026) — chiavi di traduzione below_content /
+     *   below_content_inactive riutilizzate;
      * - il badge "Attiva" porta l'icona scudo, quello inattivo resta
      *   neutro: uno stato che non è un errore non porta un'icona d'allarme.
      * A ogni upgrade Filament confrontare col corpo vendor.
@@ -70,7 +70,7 @@ final class PawDeskAppAuthentication extends AppAuthentication
         return [
             Actions::make($this->getActions())
                 ->label((string) __('filament-panels::auth/multi-factor/app/provider.management_schema.actions.label'))
-                ->belowContent(fn (): string => $isActive()
+                ->aboveContent(fn (): string => $isActive()
                     ? (string) __('filament-panels::auth/multi-factor/app/provider.management_schema.actions.below_content')
                     : (string) __('filament-panels::auth/multi-factor/app/provider.management_schema.actions.below_content_inactive'))
                 ->afterLabel(fn (): Text => $isActive()
