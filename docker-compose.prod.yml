@@ -17,10 +17,12 @@ services:
       context: .
       target: production
     environment:
-      # environment: batte env_file:, quindi questi due valori vincono anche
-      # se il .env del tab Environment dovesse portare quelli di sviluppo (#73).
+      # environment: batte env_file:, quindi questi valori vincono anche se il
+      # .env del tab Environment dovesse portare quelli di sviluppo (#73, #157).
       APP_ENV: "production"
       APP_DEBUG: "0"
+      SESSION_SECURE_COOKIE: "true"
+      SESSION_ENCRYPT: "true"
       PHP_OPCACHE_ENABLE: "1"
       # Il server può ignorare depends_on (modalità Stack di Dokploy): all'avvio
       # l'immagine esegue storage:link + migrate --force + optimize da sola.
@@ -32,8 +34,9 @@ services:
       - .env
     restart: unless-stopped
     healthcheck:
-      # Guardia rilevativa (#73): il container viene marcato unhealthy se il
-      # debug è attivo in produzione. Traefik instrada per label a prescindere
+      # Guardia rilevativa (#73, #157): il container viene marcato unhealthy se
+      # la configurazione di produzione non è sicura (APP_DEBUG attivo o
+      # SESSION_SECURE_COOKIE non true). Traefik instrada per label a prescindere
       # dalla health, quindi su app è diagnostica; per worker e scheduler la
       # stessa guardia è bloccante (il processo esce prima di partire).
       test: ["CMD-SHELL", "php artisan app:check-production-config && curl -fsS http://localhost:8080/up"]
@@ -52,6 +55,8 @@ services:
     environment:
       APP_ENV: "production"
       APP_DEBUG: "0"
+      SESSION_SECURE_COOKIE: "true"
+      SESSION_ENCRYPT: "true"
       PHP_OPCACHE_ENABLE: "1"
       DB_DATABASE: /var/www/html/storage/app/private/database.sqlite
     # Compose splitte il command con shlex (niente shell): `sh -c` serve per
@@ -77,6 +82,8 @@ services:
     environment:
       APP_ENV: "production"
       APP_DEBUG: "0"
+      SESSION_SECURE_COOKIE: "true"
+      SESSION_ENCRYPT: "true"
       PHP_OPCACHE_ENABLE: "1"
       DB_DATABASE: /var/www/html/storage/app/private/database.sqlite
     command: sh -c 'php artisan app:check-production-config && exec php artisan schedule:work'

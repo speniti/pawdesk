@@ -9,23 +9,37 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 #[Signature('app:check-production-config')]
-#[Description('Fail if debug mode is enabled in production')]
+#[Description('Fail if unsafe configuration is enabled in production')]
 class CheckProductionConfigCommand extends Command
 {
     public function handle(): int
     {
         // After bootstrap, isProduction() is config-derived (LoadConfiguration
-        // rebinds env from config, cached config included), so this check uses
-        // exactly the same inputs the framework uses to render verbose errors.
-        // In this stack that is sound: bootstrap/cache is not persisted and
-        // AUTORUN's optimize rebuilds the cache from the compose-forced env at
-        // every container start (#73).
-        if (! $this->laravel->isProduction() || ! config('app.debug')) {
+        // rebinds env from config, cached config included), so these checks use
+        // the exact same inputs the framework uses at runtime. In this stack
+        // that is sound: bootstrap/cache is not persisted and AUTORUN's
+        // optimize rebuilds the cache from the compose-forced env at every
+        // container start (#73, #157).
+        if (! $this->laravel->isProduction()) {
             return self::SUCCESS;
         }
 
-        $this->error('APP_DEBUG is enabled in production: verbose stack traces would leak secrets. Set APP_DEBUG=0 and redeploy.');
+        $failed = false;
 
-        return self::FAILURE;
+        if (config('app.debug')) {
+            $this->error('APP_DEBUG is enabled in production: verbose stack traces would leak secrets. Set APP_DEBUG=0 and redeploy.');
+            $failed = true;
+        }
+
+        if (config('session.secure') !== true) {
+            $this->error('SESSION_SECURE_COOKIE is not enabled in production: session cookies could be issued without the Secure flag. Set SESSION_SECURE_COOKIE=true and redeploy.');
+            $failed = true;
+        }
+
+        if (config('session.encrypt') !== true) {
+            $this->warn('SESSION_ENCRYPT is not enabled in production: session payloads are stored in plaintext at rest (including database backups). Set SESSION_ENCRYPT=true to enable encryption.');
+        }
+
+        return $failed ? self::FAILURE : self::SUCCESS;
     }
 }
