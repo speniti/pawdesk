@@ -8,6 +8,7 @@ use App\Filament\Pages\RevenueDashboard;
 use App\Models\Tenant;
 use App\Services\Forfettario\ForfettarioTaxEstimator;
 use App\Services\TenantRevenue;
+use App\Support\Money;
 use Filament\Facades\Filament;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
@@ -55,15 +56,15 @@ class RevenueStats extends BaseWidget
             : null;
 
         return [
-            Stat::make("Fatturato {$year}", RevenueDashboard::money($ytd))
+            Stat::make("Fatturato {$year}", Money::formatCents($ytd))
                 ->description($this->yoyDescription($ytd, $samePeriodLastYear))
                 ->descriptionIcon($this->yoyIcon($ytd, $samePeriodLastYear))
                 ->descriptionColor($this->yoyColor($ytd, $samePeriodLastYear)),
 
             $estimate !== null
-                ? Stat::make('Stima tasse anno', RevenueDashboard::money($estimate->totalTaxCents))
-                    ->description('INPS '.RevenueDashboard::money($estimate->inpsContributionsCents)
-                        .' + imposta '.RevenueDashboard::money($estimate->substituteTaxCents))
+                ? Stat::make('Stima tasse anno', Money::formatCents($estimate->totalTaxCents))
+                    ->description('INPS '.Money::formatCents($estimate->inpsContributionsCents)
+                        .' + imposta '.Money::formatCents($estimate->substituteTaxCents))
                     ->descriptionColor('warning')
                 : Stat::make('Stima tasse anno', '—')
                     ->description('Configura la sezione Fiscalità nelle impostazioni')
@@ -72,7 +73,7 @@ class RevenueStats extends BaseWidget
 
             $estimate !== null
                 ? Stat::make('Da accantonare', Number::percentage($estimate->setAsideRate() * 100, maxPrecision: 1, locale: 'it'))
-                    ->description('≈ '.RevenueDashboard::money((int) round($estimate->setAsideRate() * 10_000)).' ogni 100 € incassati')
+                    ->description('≈ '.Money::formatCents((int) round($estimate->setAsideRate() * 10_000)).' ogni 100 € incassati')
                     ->descriptionColor('success')
                 : Stat::make('Da accantonare', '—')
                     ->description('Richiede la configurazione fiscale')
@@ -83,7 +84,7 @@ class RevenueStats extends BaseWidget
                 maxPrecision: 1,
                 locale: 'it',
             ))
-                ->description(RevenueDashboard::money($ytd).' su '.RevenueDashboard::money(ForfettarioTaxEstimator::REVENUE_LIMIT_CENTS))
+                ->description(Money::formatCents($ytd).' su '.Money::formatCents(ForfettarioTaxEstimator::REVENUE_LIMIT_CENTS))
                 ->descriptionIcon(Heroicon::OutlinedFlag)
                 ->descriptionColor(self::thresholdColor($ytd)),
         ];

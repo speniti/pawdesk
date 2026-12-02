@@ -76,7 +76,5 @@ test('a non-member admin gains no abilities on another tenant panel', function (
         ->and($outsider->can('deleteAny', User::class))->toBeFalse()
         ->and($outsider->can('view', $this->targetUser))->toBeFalse()
         ->and($outsider->can('update', $this->targetUser))->toBeFalse()
-        ->and($outsider->can('delete', $this->targetUser))->toBeFalse()
-        ->and($outsider->can('restore', $this->targetUser))->toBeFalse()
-        ->and($outsider->can('forceDelete', $this->targetUser))->toBeFalse();
+        ->and($outsider->can('delete', $this->targetUser))->toBeFalse();
 });

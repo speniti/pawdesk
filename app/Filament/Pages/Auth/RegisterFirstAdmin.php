@@ -14,6 +14,7 @@ use Filament\Auth\Pages\Register;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Schema;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\DB;
 use SensitiveParameter;
 
 class RegisterFirstAdmin extends Register
@@ -46,7 +47,7 @@ class RegisterFirstAdmin extends Register
 
     public function getTitle(): string|Htmlable
     {
-        return 'Registrti';
+        return 'Registrati';
     }
 
     public function mount(): void
@@ -69,7 +70,19 @@ class RegisterFirstAdmin extends Register
         }
 
         $data = $this->mutateFormDataBeforeRegister($this->form->getState());
-        $user = User::query()->create($data);
+
+        $user = DB::transaction(static function () use ($data): User {
+            // Re-check inside the transaction to narrow the TOCTOU window (#85).
+            // Note: lockForUpdate() enforces row locking on PostgreSQL/MySQL;
+            // SQLiteGrammar compiles it to a no-op, so SQLite relies on single-writer
+            // transaction serialization plus the rateLimit(2) guard above.
+            abort_unless(
+                User::query()->where('role', UserRole::Admin)->lockForUpdate()->doesntExist(),
+                404,
+            );
+
+            return User::query()->create($data);
+        });
 
         $url = app(MagicLinkService::class)->issueLink($user);
         $user->notify(new MagicLinkNotification($url));

@@ -27,7 +27,6 @@ test('admin can create a customer', function () {
             'last_name' => 'Rossi',
             'email' => 'mario.rossi@example.com',
             'phone' => '+39021234567',
-            'preferred_channel' => 'email',
         ])
         ->call('create')
         ->assertNotified();
@@ -53,7 +52,6 @@ test('admin can update a customer', function () {
             'last_name' => 'Bianchi',
             'email' => $customer->email,
             'phone' => '+39021234567',
-            'preferred_channel' => $customer->preferred_channel->value,
         ])
         ->call('save')
         ->assertNotified();
@@ -86,7 +84,6 @@ test('duplicate email for same tenant fails validation', function () {
             'last_name' => 'Rossi',
             'email' => 'shared@example.com',
             'phone' => '+39021234567',
-            'preferred_channel' => 'email',
         ])
         ->call('create')
         ->assertHasFormErrors(['email']);
@@ -107,7 +104,6 @@ test('duplicate email for different tenant is allowed', function () {
             'last_name' => 'Rossi',
             'email' => 'shared@example.com',
             'phone' => '+39021234567',
-            'preferred_channel' => 'email',
         ])
         ->call('create')
         ->assertNotified();
@@ -115,7 +111,57 @@ test('duplicate email for different tenant is allowed', function () {
     expect(Customer::withoutGlobalScopes()->where('email', 'shared@example.com')->count())->toBe(2);
 });
 
-test('customers table preferred channel filter exposes enum options', function () {
+test('communication action updates channel to email or sms and rejects unimplemented whatsapp', function () {
+    $customer = Customer::factory()->for($this->tenant)->create([
+        'preferred_channel' => PreferredChannel::Email,
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(EditCustomer::class, ['record' => $customer->id])
+        ->callAction('communication', data: ['preferred_channel' => PreferredChannel::Sms->value])
+        ->assertHasNoActionErrors()
+        ->assertNotified();
+
+    expect($customer->refresh()->preferred_channel)->toBe(PreferredChannel::Sms);
+
+    Livewire::test(EditCustomer::class, ['record' => $customer->id])
+        ->callAction('communication', data: ['preferred_channel' => PreferredChannel::Whatsapp->value])
+        ->assertHasActionErrors(['preferred_channel']);
+
+    expect($customer->refresh()->preferred_channel)->toBe(PreferredChannel::Sms);
+
+    Livewire::test(EditCustomer::class, ['record' => $customer->id])
+        ->callAction('communication', data: ['preferred_channel' => PreferredChannel::Email->value])
+        ->assertHasNoActionErrors()
+        ->assertNotified();
+
+    expect($customer->refresh()->preferred_channel)->toBe(PreferredChannel::Email);
+});
+
+test('communication action handles legacy whatsapp customer and requires selecting email or sms', function () {
+    $customer = Customer::factory()->for($this->tenant)->create([
+        'preferred_channel' => PreferredChannel::Whatsapp,
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(EditCustomer::class, ['record' => $customer->id])
+        ->mountAction('communication')
+        ->callMountedAction()
+        ->assertHasActionErrors(['preferred_channel']);
+
+    expect($customer->refresh()->preferred_channel)->toBe(PreferredChannel::Whatsapp);
+
+    Livewire::test(EditCustomer::class, ['record' => $customer->id])
+        ->callAction('communication', data: ['preferred_channel' => PreferredChannel::Email->value])
+        ->assertHasNoActionErrors()
+        ->assertNotified();
+
+    expect($customer->refresh()->preferred_channel)->toBe(PreferredChannel::Email);
+});
+
+test('customers table preferred channel filter exposes enum options with whatsapp fallback label', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     Livewire::test(ListCustomers::class)
@@ -123,7 +169,7 @@ test('customers table preferred channel filter exposes enum options', function (
             $options = $tableFilter->getOptions();
 
             expect($options)->toHaveKey('whatsapp')
-                ->and($options['whatsapp'])->toBe('WhatsApp')
+                ->and($options['whatsapp'])->toBe('WhatsApp (fallback email)')
                 ->and($options)->toHaveCount(count(PreferredChannel::cases()));
 
             return true;

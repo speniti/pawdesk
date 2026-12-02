@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Notifications\Channels;
 
 use App\Models\NotificationLog;
-use App\Models\Tenant;
 use App\Notifications\BaseAppointmentNotification;
 use App\Services\VonageSmsSender;
 use Illuminate\Notifications\Notification;
@@ -26,9 +25,7 @@ class TenantVonageChannel
     public function send(object $notifiable, Notification $notification): ?bool
     {
         /** @var BaseAppointmentNotification $notification */
-        $appointment = $notification->getAppointment();
-
-        $tenant = Tenant::findOrFail($appointment->tenant_id);
+        $tenant = $notification->tenant();
 
         if (! $tenant->hasVonageConfigured()) {
             $this->latestPendingLog($notification)?->markSkipped('Vonage non configurato per il tenant.');

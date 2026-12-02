@@ -17,9 +17,14 @@ describe('availability', function () {
     test('renders when no admin exists', function () {
         User::factory()->create();
 
-        Livewire::test(RegisterFirstAdmin::class)
+        $component = Livewire::test(RegisterFirstAdmin::class)
             ->assertOk()
             ->assertDontSee(Filament::getLoginUrl());
+
+        /** @var RegisterFirstAdmin $page */
+        $page = $component->instance();
+
+        expect((string) $page->getTitle())->toBe('Registrati');
     });
 
     test('returns 404 when an admin already exists', function () {

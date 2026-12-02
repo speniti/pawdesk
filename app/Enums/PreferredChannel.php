@@ -16,6 +16,20 @@ enum PreferredChannel: string implements HasColor, HasIcon, HasLabel
     case Sms = 'sms';
     case Whatsapp = 'whatsapp';
 
+    /**
+     * Channels actively supported for outbound delivery. Whatsapp stays in
+     * the enum for legacy rows / table filtering but falls back to email.
+     *
+     * @return list<self>
+     */
+    public static function selectable(): array
+    {
+        return [
+            self::Email,
+            self::Sms,
+        ];
+    }
+
     public function getColor(): string
     {
         return match ($this) {
@@ -39,7 +53,7 @@ enum PreferredChannel: string implements HasColor, HasIcon, HasLabel
         return match ($this) {
             self::Email => 'Email',
             self::Sms => 'SMS',
-            self::Whatsapp => 'WhatsApp',
+            self::Whatsapp => 'WhatsApp (fallback email)',
         };
     }
 }

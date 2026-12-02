@@ -110,9 +110,9 @@ test('il canale segna il log skipped quando il cliente non ha email', function (
         ->and($log->error_message)->toBe('Email del cliente mancante.');
 });
 
-test('log diventa sent con sent_at dopo l\'invio', function () {
+test('log diventa sent con sent_at e aggiorna gdpr_policy_sent_at dopo l\'invio', function () {
     $tenant = Tenant::factory()->create();
-    $customer = Customer::factory()->for($tenant)->create();
+    $customer = Customer::factory()->for($tenant)->create(['gdpr_policy_sent_at' => null]);
 
     $notification = new PrivacyPolicyNotification($tenant);
     $log = $notification->createLog($customer);
@@ -120,7 +120,43 @@ test('log diventa sent con sent_at dopo l\'invio', function () {
     $notification->afterSending($customer, TenantMailChannel::class, true);
 
     $log->refresh();
+    $customer->refresh();
 
     expect($log->status)->toBe(NotificationStatus::Sent)
-        ->and($log->sent_at)->not->toBeNull();
+        ->and($log->sent_at)->not->toBeNull()
+        ->and($customer->gdpr_policy_sent_at)->not->toBeNull();
+});
+
+test('afterSending non imposta gdpr_policy_sent_at quando il canale salta l\'invio', function () {
+    $tenant = Tenant::factory()->create();
+    $customer = Customer::factory()->for($tenant)->create(['gdpr_policy_sent_at' => null]);
+
+    $notification = new PrivacyPolicyNotification($tenant);
+    $log = $notification->createLog($customer);
+
+    $notification->afterSending($customer, TenantMailChannel::class, null);
+
+    $log->refresh();
+    $customer->refresh();
+
+    expect($log->status)->toBe(NotificationStatus::Pending)
+        ->and($log->sent_at)->toBeNull()
+        ->and($customer->gdpr_policy_sent_at)->toBeNull();
+});
+
+test('notify end-to-end lascia gdpr_policy_sent_at null e marca il log skipped quando Mailgun non è configurato', function () {
+    $tenant = Tenant::factory()->create(['notification_settings' => []]);
+    $customer = Customer::factory()->for($tenant)->create(['gdpr_policy_sent_at' => null]);
+
+    $notification = new PrivacyPolicyNotification($tenant);
+    $log = $notification->createLog($customer);
+
+    $customer->notify($notification);
+
+    $log->refresh();
+    $customer->refresh();
+
+    expect($log->status)->toBe(NotificationStatus::Skipped)
+        ->and($log->sent_at)->toBeNull()
+        ->and($customer->gdpr_policy_sent_at)->toBeNull();
 });

@@ -6,6 +6,7 @@ use App\Filament\Pages\Tenancy\RegisterTenant;
 use App\Models\Tenant;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Validator;
 use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
@@ -70,5 +71,47 @@ describe('registration', function () {
             ->assertHasFormErrors(['name']);
 
         expect(Tenant::query()->count())->toBe(0);
+    });
+
+    test('name producing an empty slug fails validation instead of crashing', function () {
+        $admin = User::factory()->admin()->create();
+
+        bootPanelAsUserWithoutTenant($admin);
+
+        Livewire::test(RegisterTenant::class)
+            ->fillForm(['name' => '!!!'])
+            ->call('register')
+            ->assertHasFormErrors(['name']);
+
+        expect(Tenant::query()->count())->toBe(0);
+    });
+
+    test('register returns 404 when a tenant is created after the page was loaded', function () {
+        $admin = User::factory()->admin()->create();
+
+        bootPanelAsUserWithoutTenant($admin);
+
+        $component = Livewire::test(RegisterTenant::class)->assertOk();
+
+        Tenant::factory()->create();
+
+        $component
+            ->fillForm(['name' => 'Salone Due'])
+            ->call('register')
+            ->assertStatus(404);
+
+        expect(Tenant::query()->count())->toBe(1);
+    });
+
+    test('duplicate slug fails validation instead of throwing a database constraint error', function () {
+        Tenant::factory()->create(['name' => 'Salone Bau', 'slug' => 'salone-bau']);
+
+        $validator = Validator::make(
+            ['name' => 'Salone Bau!'],
+            ['name' => [RegisterTenant::uniqueSlugRule()]],
+        );
+
+        expect($validator->fails())->toBeTrue()
+            ->and($validator->errors()->first('name'))->toBe('Esiste già un salone con questo nome.');
     });
 });

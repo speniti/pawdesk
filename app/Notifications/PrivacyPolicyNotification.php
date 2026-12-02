@@ -25,12 +25,16 @@ final class PrivacyPolicyNotification extends Notification implements TenantNoti
     public function afterSending(object $notifiable, string $channel, mixed $response): void
     {
         // A null response means the channel skipped delivery (it marks the
-        // log itself), so only a real send transitions the log to sent.
+        // log itself), so only a real send transitions the log to sent and
+        // stamps gdpr_policy_sent_at on the customer (#85).
         if ($response === null) {
             return;
         }
 
-        $this->latestPendingLog($notifiable, 'mail')?->markSent();
+        if ($notifiable instanceof Customer) {
+            $this->latestPendingLog($notifiable, 'mail')?->markSent();
+            $notifiable->update(['gdpr_policy_sent_at' => now()]);
+        }
     }
 
     public function createLog(Customer $customer): NotificationLog
