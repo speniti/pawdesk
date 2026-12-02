@@ -24,7 +24,7 @@ jobs:
       - name: Setup PHP
         uses: ./.github/actions/setup
         with:
-          php-version: '8.5'
+          php-version: '8.6'
 
       - name: Composer Install
         run: composer install -q --no-interaction --optimize-autoloader --no-progress --audit
@@ -84,7 +84,7 @@ jobs:
       - name: Setup PHP
         uses: ./.github/actions/setup
         with:
-          php-version: '8.5'
+          php-version: '8.6'
 
       - name: Composer Install
         run: composer install -q --no-interaction --optimize-autoloader --no-progress
@@ -102,7 +102,7 @@ jobs:
       - name: Setup PHP
         uses: ./.github/actions/setup
         with:
-          php-version: '8.5'
+          php-version: '8.6'
 
       - name: Composer Install
         run: composer install -q --no-interaction --optimize-autoloader --no-progress
