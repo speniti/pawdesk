@@ -25,9 +25,15 @@ test('the production compose stack forces production env on every service', func
         // precedenza anche se il .env (tab Environment di Dokploy) dovesse
         // portare i valori di sviluppo (#73). La stringa "0" e non il bool
         // YAML è voluta: (bool) "0" è false anche per un getenv() ingenuo.
+        // Anche SESSION_SECURE_COOKIE e SESSION_ENCRYPT sono forzati su
+        // tutti e 3 i servizi (stringa "true" → bool true in Laravel Env)
+        // perché worker e scheduler eseguono app:check-production-config
+        // all'avvio in modo bloccante (#157).
         expect($service['environment'])
-            ->APP_ENV->toBe('production')
-            ->APP_DEBUG->toBe('0');
+            ->APP_ENV->toBe('production', "service {$name}")
+            ->APP_DEBUG->toBe('0', "service {$name}")
+            ->SESSION_SECURE_COOKIE->toBe('true', "service {$name}")
+            ->SESSION_ENCRYPT->toBe('true', "service {$name}");
     }
 });
 
