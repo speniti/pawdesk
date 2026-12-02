@@ -6,6 +6,11 @@ namespace App\Notifications;
 
 use Illuminate\Notifications\Messages\MailMessage;
 
+/**
+ * Dormiente: intenzionalmente non collegata ad AppointmentObserver (#152, #84),
+ * perché oggi gli appuntamenti sono creati dal salone in backoffice e la
+ * creazione resta silenziosa. Pronta per un futuro flusso di richiesta cliente.
+ */
 class AppointmentRequestedNotification extends BaseAppointmentNotification
 {
     public function notificationType(): string
