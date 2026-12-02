@@ -46,6 +46,10 @@ describe('form rendering', function () {
 
         Livewire::test(EditTenantSettings::class)
             ->assertOk()
+            ->assertFormFieldIsVisible('settings.slot_duration_minutes')
+            ->assertFormFieldIsHidden('settings.buffer_minutes')
+            ->assertDontSee('Buffer tra appuntamenti')
+            ->assertDontSee('buffer tra appuntamenti')
             ->assertFormSet([
                 'settings' => [
                     'slot_duration_minutes' => 30,
@@ -163,24 +167,34 @@ describe('saving opening hours', function () {
 });
 
 describe('saving slot settings', function () {
-    test('can save slot duration and buffer', function () {
+    test('saving slot duration preserves existing buffer_minutes', function (mixed $storedBuffer) {
+        $this->tenant->update([
+            'settings' => [
+                'slot_duration_minutes' => 30,
+                'buffer_minutes' => $storedBuffer,
+            ],
+        ]);
+
         bootFilamentPanelAs($this->admin, $this->tenant);
 
         Livewire::test(EditTenantSettings::class)
             ->fillForm([
                 'settings' => [
                     'slot_duration_minutes' => 45,
-                    'buffer_minutes' => 10,
                 ],
             ])
             ->call('save')
+            ->assertHasNoFormErrors()
             ->assertNotified();
 
         $this->tenant->refresh();
 
         expect($this->tenant->settings['slot_duration_minutes'])->toBe(45)
-            ->and($this->tenant->settings['buffer_minutes'])->toBe(10);
-    });
+            ->and($this->tenant->settings['buffer_minutes'])->toBe($storedBuffer);
+    })->with([
+        'default 15' => [15],
+        'falsy zero' => [0],
+    ]);
 
     test('slot duration must be positive', function () {
         bootFilamentPanelAs($this->admin, $this->tenant);
@@ -189,25 +203,83 @@ describe('saving slot settings', function () {
             ->fillForm([
                 'settings' => [
                     'slot_duration_minutes' => 0,
-                    'buffer_minutes' => 15,
                 ],
             ])
             ->call('save')
             ->assertHasFormErrors(['settings.slot_duration_minutes']);
     });
 
-    test('buffer must be zero or positive', function () {
+    test('ignores forged buffer_minutes updates while the field is hidden', function (mixed $tamperedValue) {
         bootFilamentPanelAs($this->admin, $this->tenant);
 
         Livewire::test(EditTenantSettings::class)
             ->fillForm([
                 'settings' => [
-                    'slot_duration_minutes' => 30,
-                    'buffer_minutes' => -5,
+                    'slot_duration_minutes' => 45,
+                ],
+            ])
+            ->set('data.settings.buffer_minutes', $tamperedValue)
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertNotified();
+
+        $this->tenant->refresh();
+
+        expect($this->tenant->settings['slot_duration_minutes'])->toBe(45)
+            ->and($this->tenant->settings['buffer_minutes'])->toBe(15);
+    })->with([
+        'valid-looking override' => [10],
+        'negative value' => [-5],
+    ]);
+
+    test('ignores forged buffer_minutes on a tenant without the key and never writes it', function (mixed $tamperedValue) {
+        $this->tenant->update([
+            'settings' => [],
+        ]);
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        Livewire::test(EditTenantSettings::class)
+            ->fillForm([
+                'settings' => [
+                    'slot_duration_minutes' => 45,
+                ],
+            ])
+            ->set('data.settings.buffer_minutes', $tamperedValue)
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertNotified();
+
+        $this->tenant->refresh();
+
+        expect($this->tenant->settings['slot_duration_minutes'])->toBe(45)
+            ->and($this->tenant->settings)->not->toHaveKey('buffer_minutes');
+    })->with([
+        'valid-looking override' => [10],
+        'negative value' => [-5],
+    ]);
+
+    test('saving settings succeeds without writing buffer_minutes when tenant starts with empty settings', function () {
+        $this->tenant->update([
+            'settings' => [],
+        ]);
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        Livewire::test(EditTenantSettings::class)
+            ->fillForm([
+                'settings' => [
+                    'slot_duration_minutes' => 45,
                 ],
             ])
             ->call('save')
-            ->assertHasFormErrors(['settings.buffer_minutes']);
+            ->assertHasNoFormErrors()
+            ->assertNotified();
+
+        $this->tenant->refresh();
+
+        expect($this->tenant->settings['slot_duration_minutes'])->toBe(45)
+            ->and($this->tenant->settings)->not->toHaveKey('buffer_minutes');
     });
 });
 
@@ -309,7 +381,6 @@ describe('saving fiscal settings', function () {
             ->fillForm([
                 'settings' => [
                     'slot_duration_minutes' => 30,
-                    'buffer_minutes' => 15,
                     'tax_coefficient' => 78,
                     'tax_rate' => 5,
                     'inps_mode' => 'percentage',

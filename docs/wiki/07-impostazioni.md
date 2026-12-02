@@ -14,7 +14,6 @@ Per ogni giorno della settimana, da **Lunedì** a **Domenica**, definisci una o 
 ## Configurazione slot
 
 - **Durata slot (minuti)** — la griglia su cui si agganciano gli appuntamenti nel calendario. Predefinito 30.
-- **Buffer tra appuntamenti (minuti)** — margine tra un appuntamento e l'altro. Predefinito 15.
 
 ## Email (Mailgun)
 
