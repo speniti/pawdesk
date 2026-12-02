@@ -2,3 +2,22 @@
 
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';
+
+/* Campo OTP segmentato (MagicLinkConfirmation #76): l'errore di validazione
+   vive nel wrapper della prima cifra (~48px) e senza questa regola si
+   impila a una parola per riga. Posizionato sotto l'intera fila di caselle;
+   :has() aggiunge spazio sotto la griglia solo quando c'è un errore. */
+.otp-code-grid {
+    position: relative;
+}
+
+.otp-code-grid .fi-fo-field-wrp-error-message {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    width: 100%;
+}
+
+.otp-code-grid:has([data-validation-error]) {
+    margin-bottom: 2rem;
+}

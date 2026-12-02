@@ -45,9 +45,18 @@ describe('confirmation page', function () {
     });
 
     test('redirects to login with an error when the token is unknown', function () {
+        // Utente pre-esistente: senza, la Login redirigerebbe alla registrazione
+        // del primo admin (canView) e la pagina login non renderizzerebbe mai.
+        User::factory()->admin()->create();
+
         get('/auth/magic-link/'.str()->random(64))
-            ->assertRedirect('/login')
-            ->assertSessionHas('danger', 'Link non valido o scaduto. Richiedine uno nuovo.');
+            ->assertRedirect('/login');
+
+        // Il messaggio viaggia come flash di sessione e la Login lo mostra nel
+        // subheading dell'HTML statico del primo render: il vecchio flash non
+        // era mai stato renderizzato da nessuna vista, quindi nel browser
+        // l'utente atterrava su /login senza alcun feedback (#76).
+        get('/login')->assertSee('Link non valido o scaduto. Richiedine uno nuovo.');
     });
 
     test('redirects to login with an error when the token is expired', function () {
@@ -57,8 +66,9 @@ describe('confirmation page', function () {
         $this->travel(16)->minutes();
 
         get($url)
-            ->assertRedirect('/login')
-            ->assertSessionHas('danger', 'Link non valido o scaduto. Richiedine uno nuovo.');
+            ->assertRedirect('/login');
+
+        get('/login')->assertSee('Link non valido o scaduto. Richiedine uno nuovo.');
     });
 });
 

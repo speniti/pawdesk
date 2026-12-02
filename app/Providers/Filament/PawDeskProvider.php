@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers\Filament;
 
+use App\Filament\Auth\MultiFactor\PawDeskAppAuthentication;
 use App\Filament\Pages\Auth\EmailChangeCancellation;
 use App\Filament\Pages\Auth\EmailChangeConfirmation;
 use App\Filament\Pages\Auth\Login;
@@ -39,6 +40,10 @@ class PawDeskProvider extends PanelProvider
             ->login(Login::class)
             ->registration(RegisterFirstAdmin::class)
             ->profile(Profile::class)
+            ->multiFactorAuthentication(
+                PawDeskAppAuthentication::make()->recoverable()->brandName('PawDesk'),
+                isRequired: false,
+            )
             ->colors([
                 'primary' => Color::Amber,
                 'pink' => Color::Pink,

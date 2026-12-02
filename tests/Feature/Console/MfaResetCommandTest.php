@@ -1,0 +1,120 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\User;
+use App\Notifications\MfaResetNotification;
+use App\Services\PendingEmailService;
+use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
+
+use function Pest\Laravel\artisan;
+
+beforeEach(function () {
+    Mail::fake();
+    Notification::fake();
+});
+
+test('mfa reset clears the secret and the recovery codes', function () {
+    $user = User::factory()->withMfa()->create();
+    $log = Log::spy();
+
+    artisan('pawdesk:mfa-reset', ['user' => (string) $user->getKey(), '--force' => true])
+        ->expectsOutputToContain('MFA azzerata')
+        ->assertSuccessful();
+
+    expect($user->fresh()->app_authentication_secret)->toBeNull()
+        ->and($user->fresh()->app_authentication_recovery_codes)->toBeNull();
+
+    // Payload audit log pinnato: id numerico, hash SHA-1 dell'email (mai la
+    // PII in chiaro), reason assente = stringa vuota e operator assente =
+    // null (#21, #76).
+    $log->shouldHaveReceived('info')->once()->with('mfa-reset eseguito', [
+        'user_id' => $user->getKey(),
+        'email_sha1' => hash('sha1', $user->email),
+        'reason' => '',
+        'operator' => null,
+    ]);
+
+    Notification::assertSentTo($user, MfaResetNotification::class);
+});
+
+test('mfa reset audit log records the operator when provided', function () {
+    // Un tool escrowato che disattiva il fattore forte dell'account deve
+    // poter registrare CHI ha eseguito l'operazione, non solo il perché
+    // (review laravel-specialist 30/11/2026, spec §3.6, #76).
+    $user = User::factory()->withMfa()->create();
+    $log = Log::spy();
+
+    artisan('pawdesk:mfa-reset', ['user' => (string) $user->getKey(), '--force' => true, '--operator' => 'simone.peniti'])
+        ->assertSuccessful();
+
+    $log->shouldHaveReceived('info')->once()->with('mfa-reset eseguito', [
+        'user_id' => $user->getKey(),
+        'email_sha1' => hash('sha1', $user->email),
+        'reason' => '',
+        'operator' => 'simone.peniti',
+    ]);
+});
+
+test('mfa reset notifies the pending email address too', function () {
+    $user = User::factory()->withMfa()->create();
+
+    app(PendingEmailService::class)->issueChange($user, 'nuova@example.com');
+
+    artisan('pawdesk:mfa-reset', ['user' => (string) $user->getKey(), '--force' => true])
+        ->assertSuccessful();
+
+    Notification::assertSentTo($user, MfaResetNotification::class);
+
+    // L'indirizzo pending non è un model notifiable: il comando passa da una
+    // notifica on-demand via AnonymousNotifiable (route mail) (#22, #76).
+    Notification::assertSentOnDemand(
+        MfaResetNotification::class,
+        fn (MfaResetNotification $notification, array $channels, AnonymousNotifiable $notifiable): bool => $notifiable->routes['mail'] === 'nuova@example.com',
+    );
+});
+
+test('mfa reset without force asks for confirmation and aborts keeping the secret', function () {
+    $user = User::factory()->withMfa()->create();
+
+    artisan('pawdesk:mfa-reset', ['user' => $user->email])
+        ->expectsConfirmation('Azzerare la MFA di '.$user->email.'? La verifica umana (fuori dalla mailbox) è già stata completata?', 'no')
+        ->expectsOutputToContain('Operazione annullata')
+        ->assertSuccessful();
+
+    // L'annullamento non deve toccare nulla: secret intatto, nessuna notifica.
+    expect($user->fresh()->app_authentication_secret)->not->toBeNull();
+
+    Notification::assertNothingSent();
+});
+
+test('mfa reset with confirmed interactive prompt performs the reset', function () {
+    $user = User::factory()->withMfa()->create();
+
+    artisan('pawdesk:mfa-reset', ['user' => $user->email])
+        ->expectsConfirmation('Azzerare la MFA di '.$user->email.'? La verifica umana (fuori dalla mailbox) è già stata completata?', 'yes')
+        ->assertSuccessful();
+
+    expect($user->fresh()->app_authentication_secret)->toBeNull()
+        ->and($user->fresh()->app_authentication_recovery_codes)->toBeNull();
+
+    Notification::assertSentTo($user, MfaResetNotification::class);
+});
+
+test('mfa reset accepts an email identifier', function () {
+    $user = User::factory()->withMfa()->create();
+
+    artisan('pawdesk:mfa-reset', ['user' => $user->email, '--force' => true])
+        ->assertSuccessful();
+
+    expect($user->fresh()->app_authentication_secret)->toBeNull();
+});
+
+test('mfa reset fails for an unknown user', function () {
+    artisan('pawdesk:mfa-reset', ['user' => 'no-one@example.com', '--force' => true])
+        ->expectsOutputToContain('Utente non trovato')
+        ->assertFailed();
+});

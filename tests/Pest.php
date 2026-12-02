@@ -2,8 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Filament\Auth\MultiFactor\PawDeskAppAuthentication;
+use App\Filament\Pages\Auth\Profile;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\MagicLinkService;
 use Filament\Facades\Filament;
 use Filament\Panel;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -26,4 +29,121 @@ function bootFilamentPanelAs(User $user, Tenant $tenant, Panel|string|null $pane
     actingAs($user);
 
     bootFilamentPanel($tenant, $panel);
+}
+
+/**
+ * Il Disable usa il secret GIÀ SALVATO dell'utente (nessun secret volatile
+ * montato negli argomenti come nella action di attivazione): la matematica
+ * TOTP resta quella reale di Google2FA, nessuno stub serve (#76).
+ *
+ * @return array{provider: PawDeskAppAuthentication, codes: array<string>}
+ */
+function mfaCodesFor(User $user): array
+{
+    $provider = PawDeskAppAuthentication::make();
+
+    $provider->saveSecret($user, $provider->generateSecret());
+
+    $codes = $provider->generateRecoveryCodes();
+    $provider->saveRecoveryCodes($user, $codes);
+
+    return ['provider' => $provider, 'codes' => $codes];
+}
+
+/**
+ * @return array{user: User, provider: PawDeskAppAuthentication, codes: array<string>}
+ */
+function challengeUser(array $attributes = []): array
+{
+    $provider = PawDeskAppAuthentication::make();
+    $user = User::factory()->create($attributes);
+
+    $provider->saveSecret($user, $provider->generateSecret());
+
+    $codes = $provider->generateRecoveryCodes();
+    $provider->saveRecoveryCodes($user, $codes);
+
+    return ['user' => $user, 'provider' => $provider, 'codes' => $codes];
+}
+
+function issueToken(User $user): string
+{
+    return (string) str(app(MagicLinkService::class)->issueLink($user))->after('/auth/magic-link/');
+}
+
+/**
+ * Le action MFA vivono nel componente schema della pagina di profilo
+ * (EditProfile::content → sezione multi-factor). Il mount via request
+ * Livewire (Testable::mountAction/callAction) non risolve silenziosamente
+ * le action dentro i componenti schema delle pagine in Filament 5.12
+ * (resolveSchemaComponentAction dentro la request non trova la action),
+ * mentre la stessa risoluzione in-memory sul componente renderizzato
+ * funziona: i test pilotano il ciclo di vita dell'action direttamente
+ * sull'istanza Livewire (#76).
+ */
+function mfaMountSetUpAction(Profile $component): void
+{
+    $component->mountAction('setUpAppAuthentication', [], ['schemaComponent' => 'content']);
+}
+
+function mfaSetCode(Profile $component, string $code): void
+{
+    $mountedActions = $component->mountedActions;
+
+    assert(is_array($mountedActions) && isset($mountedActions[0]['data']));
+
+    $mountedActions[0]['data']['code'] = $code;
+    $component->mountedActions = $mountedActions;
+}
+
+function mfaMountDisableAction(Profile $component): void
+{
+    $component->mountAction('disableAppAuthentication', [], ['schemaComponent' => 'content']);
+}
+
+function mfaSetDisableCode(Profile $component, string $code): void
+{
+    $mountedActions = $component->mountedActions;
+
+    assert(is_array($mountedActions) && isset($mountedActions[0]['data']));
+
+    $mountedActions[0]['data']['code'] = $code;
+    $component->mountedActions = $mountedActions;
+}
+
+function mfaSetDisableRecoveryData(Profile $component, string $recoveryCode): void
+{
+    $mountedActions = $component->mountedActions;
+
+    assert(is_array($mountedActions) && isset($mountedActions[0]['data']));
+
+    $mountedActions[0]['data']['useRecoveryCode'] = true;
+    $mountedActions[0]['data']['recoveryCode'] = $recoveryCode;
+    $component->mountedActions = $mountedActions;
+}
+
+function mfaMountRegenerateAction(Profile $component): void
+{
+    $component->mountAction('regenerateAppAuthenticationRecoveryCodes', [], ['schemaComponent' => 'content']);
+}
+
+function mfaSetRegenerateCode(Profile $component, string $code): void
+{
+    $mountedActions = $component->mountedActions;
+
+    assert(is_array($mountedActions) && isset($mountedActions[0]['data']));
+
+    $mountedActions[0]['data']['code'] = $code;
+    $component->mountedActions = $mountedActions;
+}
+
+function mfaSetRegenerateRecoveryData(Profile $component, string $recoveryCode): void
+{
+    $mountedActions = $component->mountedActions;
+
+    assert(is_array($mountedActions) && isset($mountedActions[0]['data']));
+
+    $mountedActions[0]['data']['useRecoveryCode'] = true;
+    $mountedActions[0]['data']['recoveryCode'] = $recoveryCode;
+    $component->mountedActions = $mountedActions;
 }

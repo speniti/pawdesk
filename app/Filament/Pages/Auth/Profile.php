@@ -8,14 +8,26 @@ use App\Models\User;
 use App\Notifications\EmailChangeConfirmationNotification;
 use App\Notifications\EmailChangeNoticeNotification;
 use App\Services\PendingEmailService;
+use Filament\Actions\Action;
+use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
 use Filament\Auth\Pages\EditProfile;
+use Filament\Facades\Filament;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Schemas\Components\Callout;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 
 /**
@@ -27,16 +39,91 @@ use Illuminate\Support\Str;
  */
 class Profile extends EditProfile
 {
+    // La SimplePage del vendor centrerebbe il contenuto su Width::Large
+    // (512px): una colonna sottile che spreca metà schermo. 4xl (896px)
+    // usa lo spazio senza allungare i campi form fino ai margini delle
+    // pagine del pannello (7xl) (#76).
+    protected Width|string|null $maxContentWidth = Width::FourExtraLarge;
+
     private bool $emailChangeRequested = false;
+
+    /**
+     * OVERRIDE DOCUMENTATO del content() vendor (#[Unexposed]): il metodo
+     * vendor costruisce la sezione MFA SENZA supporto per la descrizione e
+     * con una formula visiva diversa dalla sezione identità — il titolare
+     * ha chiesto sezioni UNIFORMI ("stesso componente e breve descrizione",
+     * 01/12/2026). Entrambe le sezioni sono quindi costruite qui con la
+     * STESSA API: label overline + descrizione breve + compact + divided +
+     * secondary. A ogni upgrade Filament confrontare con vendor
+     * EditProfile::content() e getMultiFactorAuthenticationContentComponent()
+     * (Appendix A della spec #76).
+     */
+    public function content(Schema $schema): Schema
+    {
+        return $schema->components([
+            Section::make()
+                ->label('Dati personali')
+                ->description('Il nome e l\'indirizzo email con cui accedi al pannello.')
+                ->compact()
+                ->divided()
+                ->secondary()
+                ->schema([
+                    // Il Form vendor porta con sé i campi (form()) e le
+                    // azioni Salva / Torna alla dashboard in fondo alla
+                    // card (#76).
+                    $this->getFormContentComponent(),
+                ]),
+            $this->getMultiFactorSection(),
+        ]);
+    }
 
     public function form(Schema $schema): Schema
     {
+        // La regola sta dove si agisce: sotto il campo email (Field
+        // belowContent, verificato in vendor Field.php). Il vendor tipa il
+        // ritorno come Component: il campo reale è un TextInput
+        // (EditProfile::getEmailFormComponent), assert per il narrowing
+        // richiesto da phpstan (#76).
+        $emailFormComponent = $this->getEmailFormComponent();
+
+        assert($emailFormComponent instanceof TextInput);
+
+        // Campi IMPILATI uno sotto l'altro (richiesta titolare
+        // 01/12/2026): niente colonne. La Section "Dati personali" che
+        // incornicia questi campi vive in content() — così è costruita
+        // con la STESSA API della sezione MFA sotto (uniformità) (#76).
         return $schema
             ->components([
                 ...$this->pendingEmailChangeCallout(),
                 $this->getNameFormComponent(),
-                $this->getEmailFormComponent(),
+                $emailFormComponent
+                    ->belowContent('Il cambio richiede la conferma tramite link inviato al nuovo indirizzo.'),
             ]);
+    }
+
+    // La SimplePage non ha slot d'intestazione: il subheading (renderizzato
+    // sotto il titolo come Htmlable, quindi non escapato) è il punto
+    // pubblico per la via di ritorno esplicita — la pagina è fuori dal
+    // layout del pannello (solo avatar in alto a destra) e senza di essa
+    // l'unico modo per uscire era il bottone in fondo (#76).
+    public function getSubheading(): string|Htmlable|null
+    {
+        return new HtmlString(Blade::render(
+            '<x-filament::link href="{{ $url }}" icon="heroicon-o-arrow-left">Torna alla dashboard</x-filament::link>',
+            ['url' => filament()->getUrl()],
+        ));
+    }
+
+    protected function getCancelFormAction(): Action
+    {
+        // L'"Indietro" del vendor è history.back() col referrer: qui il
+        // comportamento deve combaciare con l'etichetta, quindi URL
+        // esplicito del pannello (dashboard) (#76).
+        return Action::make('backToDashboard')
+            ->label('Torna alla dashboard')
+            ->color('gray')
+            ->icon(Heroicon::OutlinedArrowLeft)
+            ->url(filament()->getUrl());
     }
 
     protected function getSavedNotification(): ?FilamentNotification
@@ -49,6 +136,15 @@ class Profile extends EditProfile
         }
 
         return parent::getSavedNotification();
+    }
+
+    // Il "Salva" di EditProfile è testo nudo per design del vendor (nessun
+    // alias FilamentIcon esiste per questo bottone): qui l'icona esplicita
+    // allinea il pulsante alla UI delle azioni MFA del profilo (#76).
+    protected function getSaveFormAction(): Action
+    {
+        return parent::getSaveFormAction()
+            ->icon(Heroicon::OutlinedCheckCircle);
     }
 
     /**
@@ -78,6 +174,33 @@ class Profile extends EditProfile
         return $record;
     }
 
+    private function getMultiFactorSection(): ?Section
+    {
+        if (! Filament::hasMultiFactorAuthentication()) {
+            return null;
+        }
+
+        $user = Filament::auth()->user();
+
+        assert($user !== null);
+
+        // Corpo VENDOR replicato 1:1 da
+        // EditProfile::getMultiFactorAuthenticationContentComponent()
+        // (provider ordinati per stato, Group con statePath per provider):
+        // l'unica aggiunta è la descrizione breve richiesta dal titolare.
+        return Section::make()
+            ->label(__('filament-panels::auth/pages/edit-profile.multi_factor_authentication.label'))
+            ->description('Il secondo fattore del tuo accesso, oltre alla casella email.')
+            ->compact()
+            ->divided()
+            ->secondary()
+            ->schema(collect(Filament::getMultiFactorAuthenticationProviders())
+                ->sortBy(fn (MultiFactorAuthenticationProvider $provider): int => $provider->isEnabled($user) ? 0 : 1)
+                ->map(fn (MultiFactorAuthenticationProvider $provider): Component => Group::make($provider->getManagementSchemaComponents())
+                    ->statePath($provider->getId()))
+                ->all());
+    }
+
     /**
      * @return list<Callout>
      */
@@ -98,6 +221,9 @@ class Profile extends EditProfile
         return [
             Callout::make()
                 ->warning()
+                // A tutta larghezza della card: con i campi su due colonne
+                // il callout non si restringerebbe a mezza card (#76).
+                ->columnSpanFull()
                 ->heading('Cambio email in attesa di conferma')
                 ->footer(Text::make(sprintf(
                     'È in attesa di conferma un cambio verso %s. Il cambio verrà applicato solo dopo aver confermato il link inviato al nuovo indirizzo; il link scade dopo %d minuti.',
