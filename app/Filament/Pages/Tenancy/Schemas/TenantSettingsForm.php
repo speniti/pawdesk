@@ -31,7 +31,7 @@ class TenantSettingsForm
                     ->collapsible(),
 
                 Section::make('Configurazione slot')
-                    ->description('Imposta la durata degli slot di prenotazione e il buffer tra appuntamenti.')
+                    ->description('Imposta la durata degli slot di prenotazione.')
                     ->aside()
                     ->schema([
                         TextInput::make('settings.slot_duration_minutes')
@@ -43,13 +43,16 @@ class TenantSettingsForm
                             ->default(30)
                             ->suffix('min'),
 
+                        // Dormiente finché non introduciamo la validazione overlap (#81):
+                        // nascosto in UI e non deidratato (nessuna mutazione dal client);
+                        // l'eventuale valore già presente in DB viene preservato lato
+                        // server da EditTenantSettings::mutateFormDataBeforeSave().
                         TextInput::make('settings.buffer_minutes')
                             ->label('Buffer tra appuntamenti (minuti)')
-                            ->required()
-                            ->numeric()
+                            ->hidden()
+                            ->integer()
                             ->minValue(0)
                             ->maxValue(120)
-                            ->default(15)
                             ->suffix('min'),
                     ])
                     ->columns(1),
