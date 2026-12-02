@@ -190,6 +190,7 @@ Test login esistenti: restano verdi (utente senza MFA → `getFirstEnabledProvid
 2. `composer update filament/filament` in branch; la test battery §6 è il canarino — LOUD in CI, mai silent in produzione.
 3. `grep -rn "@deprecated" vendor/filament/filament/src/Auth/MultiFactor/`: sostituire preventivamente i metodi deprecati che usiamo (oggi: varianti `*SchemaComponents` → `*FormComponents`).
 4. Confronto visivo dei 3 modali MFA (nuovi step vendor da replicare in app-space?).
+5. **Profile::content() override** (da iterazione UI 02/12/2026): il metodo vendor è `#[Unexposed]` e costruisce la sezione MFA senza descrizione; il nostro replicà anche `getMultiFactorAuthenticationContentComponent()` (ordinamento provider, Group statePath). Confrontare i corpi vendor a ogni upgrade: label trans key, `compact/divided/secondary`, ordinamento. Gli handler Alpine del campo OTP segmentato usano SOLO apici singoli (gli attributi extra Filament non vengono escapati).
 
 **Ogni major (v6)**
 1. Script ufficiale di upgrade, poi rilettura dei 4 file app-space (`PawDeskAppAuthentication`, 3 action, `MagicLinkConfirmation`).
