@@ -1,8 +1,8 @@
 # Tag floating pinnati a digest (#74): un rebuild produce lo stesso contenuto
 # e un tag compromesso non può entrare nella build. Il digest è quello
 # dell'index multi-arch; gli aggiornamenti li propone Dependabot (ecosistema
-# docker). Digest risolti il 2026-11-26 via registry API.
-FROM serversideup/php:8.5-frankenphp@sha256:ca0a1ab19a5c661f48ff63d75029cec26f07b2d9cc5f543f79e9a75cca931c61 AS dev
+# docker). Digest PHP risolto il 2026-12-02 (#87), Node il 2026-11-26 via registry API.
+FROM serversideup/php:8.6-frankenphp@sha256:37c8879e929f8c9f2920a7ef5a0d018df6a87bf5cc6abfc33234c1105593f627 AS dev
 
 USER root
 
