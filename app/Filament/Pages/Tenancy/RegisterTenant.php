@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Tenancy;
 
 use App\Models\Tenant;
+use Closure;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\Tenancy\RegisterTenant as BaseRegisterTenant;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class RegisterTenant extends BaseRegisterTenant
@@ -23,6 +25,23 @@ class RegisterTenant extends BaseRegisterTenant
         return 'Registra il tuo salone';
     }
 
+    public static function uniqueSlugRule(): Closure
+    {
+        return static function (string $attribute, mixed $value, Closure $fail): void {
+            $slug = Str::slug((string) $value);
+
+            if ($slug === '') {
+                $fail('Il nome del salone deve contenere almeno una lettera o una cifra.');
+
+                return;
+            }
+
+            if (Tenant::query()->where('slug', $slug)->exists()) {
+                $fail('Esiste già un salone con questo nome.');
+            }
+        };
+    }
+
     public function form(Schema $schema): Schema
     {
         return $schema
@@ -30,18 +49,27 @@ class RegisterTenant extends BaseRegisterTenant
                 TextInput::make('name')
                     ->label('Nome del salone')
                     ->required()
-                    ->maxLength(255),
+                    ->maxLength(255)
+                    ->rule(static fn (): Closure => static::uniqueSlugRule()),
             ]);
     }
 
     /** @param  array<string, mixed>  $data */
     protected function handleRegistration(array $data): Model
     {
-        $tenant = Tenant::create($data);
+        return DB::transaction(static function () use ($data): Tenant {
+            // Re-check inside the transaction to narrow the TOCTOU window (#85).
+            // Note: lockForUpdate() enforces row locking on PostgreSQL/MySQL;
+            // SQLiteGrammar compiles it to a no-op, where single-writer serialization
+            // and the unique index on tenants.slug act as the backstop.
+            abort_unless(Tenant::query()->lockForUpdate()->doesntExist(), 404);
 
-        $tenant->users()->attach(auth()->user());
+            $tenant = Tenant::create($data);
 
-        return $tenant;
+            $tenant->users()->attach(auth()->user());
+
+            return $tenant;
+        });
     }
 
     /** @param  array<string, mixed>  $data */

@@ -72,7 +72,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
 
     public function tenants(): BelongsToMany
     {
-        return $this->belongsToMany(Tenant::class);
+        return $this->belongsToMany(Tenant::class)->withTimestamps();
     }
 
     protected function casts(): array

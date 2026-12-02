@@ -11,6 +11,7 @@ use App\Models\Pet;
 use App\Models\Tenant;
 use App\Models\Treatment;
 use App\Models\User;
+use App\Support\Money;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -53,7 +54,8 @@ test('treatment list is scoped to the current tenant', function () {
         ->assertCanSeeTableRecords([$this->treatment])
         ->assertCanNotSeeTableRecords([$this->foreignTreatment])
         ->assertDontSee('CaneDiUnAltroTenant')
-        ->assertDontSee('€9,999.99');
+        ->assertSee(Money::formatCents($this->treatment->final_price))
+        ->assertDontSee(Money::formatCents(999999));
 });
 
 test('treatment view page returns 404 for a foreign tenant treatment', function () {

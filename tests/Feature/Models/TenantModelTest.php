@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 describe('notification_settings encryption', function () {
     test('can encrypt and decrypt notification_settings', function () {
@@ -61,5 +63,39 @@ describe('privacy data accessors', function () {
             ->and($tenant->privacyBusinessAddress())->toBeNull()
             ->and($tenant->privacyContactEmail())->toBeNull()
             ->and($tenant->privacyContactPhone())->toBeNull();
+    });
+});
+
+describe('tenant_user pivot timestamps', function () {
+    test('attaching from tenant populates pivot timestamps', function () {
+        $tenant = Tenant::factory()->create();
+        $user = User::factory()->create();
+
+        $tenant->users()->attach($user);
+
+        $pivot = DB::table('tenant_user')
+            ->where('tenant_id', $tenant->id)
+            ->where('user_id', $user->id)
+            ->first();
+
+        expect($pivot)->not->toBeNull()
+            ->and($pivot->created_at)->not->toBeNull()
+            ->and($pivot->updated_at)->not->toBeNull();
+    });
+
+    test('attaching from user populates pivot timestamps', function () {
+        $tenant = Tenant::factory()->create();
+        $user = User::factory()->create();
+
+        $user->tenants()->attach($tenant);
+
+        $pivot = DB::table('tenant_user')
+            ->where('tenant_id', $tenant->id)
+            ->where('user_id', $user->id)
+            ->first();
+
+        expect($pivot)->not->toBeNull()
+            ->and($pivot->created_at)->not->toBeNull()
+            ->and($pivot->updated_at)->not->toBeNull();
     });
 });

@@ -12,6 +12,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Forfettario\ForfettarioTaxEstimator;
 use App\Services\TenantRevenue;
+use App\Support\Money;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Infolists\Components\TextEntry;
@@ -46,11 +47,6 @@ class RevenueDashboard extends Page
         $user = Filament::auth()->user();
 
         return $user instanceof User && $user->role === UserRole::Admin;
-    }
-
-    public static function money(int $cents): string
-    {
-        return Number::currency($cents / 100, in: 'EUR', locale: 'it');
     }
 
     public function content(Schema $schema): Schema
@@ -89,22 +85,22 @@ class RevenueDashboard extends Page
                 ->schema([
                     TextEntry::make('revenue')
                         ->label('Fatturato '.now()->year)
-                        ->state(self::money($revenueCents)),
+                        ->state(Money::formatCents($revenueCents)),
                     TextEntry::make('taxable_income')
                         ->label("Imponibile (coefficiente {$config->coefficientPercent}%)")
-                        ->state(self::money($estimate->taxableIncomeCents))
+                        ->state(Money::formatCents($estimate->taxableIncomeCents))
                         ->helperText('Fatturato × coefficiente di redditività'),
                     TextEntry::make('inps')
                         ->label('Contributi INPS stimati')
-                        ->state(self::money($estimate->inpsContributionsCents))
+                        ->state(Money::formatCents($estimate->inpsContributionsCents))
                         ->helperText($config->inpsMode->getLabel()),
                     TextEntry::make('substitute_tax')
                         ->label("Imposta sostitutiva ({$config->substituteTaxRatePercent}%)")
-                        ->state(self::money($estimate->substituteTaxCents))
+                        ->state(Money::formatCents($estimate->substituteTaxCents))
                         ->helperText('Applicata all\'imponibile al netto dei contributi'),
                     TextEntry::make('total_tax')
                         ->label('Totale tasse stimate')
-                        ->state(self::money($estimate->totalTaxCents))
+                        ->state(Money::formatCents($estimate->totalTaxCents))
                         ->color('danger'),
                     TextEntry::make('set_aside')
                         ->label('Accantonamento consigliato')

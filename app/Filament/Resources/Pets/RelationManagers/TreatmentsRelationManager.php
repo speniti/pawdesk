@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Pets\RelationManagers;
 
 use App\Filament\Resources\Treatments\TreatmentResource;
+use App\Support\Money;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -40,7 +41,7 @@ class TreatmentsRelationManager extends RelationManager
 
                 TextColumn::make('final_price')
                     ->label('Prezzo finale')
-                    ->formatStateUsing(fn (int $state): string => '€'.number_format($state / 100, 2))
+                    ->formatStateUsing(fn (int $state): string => Money::formatCents($state))
                     ->sortable(),
 
                 IconColumn::make('visible_to_customer')

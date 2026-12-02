@@ -44,6 +44,6 @@ Schede collegate:
 Dal cliente in **Modifica**, il menu **Altre Azioni** (⋮ in alto) contiene:
 
 - **Informativa Privacy** — invia per email l'informativa privacy (GDPR) e registra la data d'invio nella sezione *Privacy e consensi*. Serve l'email del cliente e la configurazione Mailgun del salone (vedi [Impostazioni](./07-impostazioni.md)); in ambiente locale l'invio funziona anche senza configurazione. Se qualcosa manca, PawDesk avvisa senza inviare.
-- **Comunicazione** — apre **Preferenze Comunicazione**: scegli il canale preferito tra **Email**, **SMS** e **WhatsApp** e conferma con **Modifica**. Gli invii automatici usano email o SMS; WhatsApp è registrato come preferenza.
+- **Comunicazione** — apre **Preferenze Comunicazione**: scegli il canale preferito tra **Email** e **SMS** e conferma con **Modifica**.
 - **Elimina** — elimina il cliente.
 

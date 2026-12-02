@@ -12,6 +12,7 @@ use App\Models\Pet;
 use App\Models\Service;
 use App\Models\Tenant;
 use App\Services\AppointmentPriceCalculator;
+use App\Support\Money;
 use Closure;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
@@ -302,10 +303,10 @@ class AppointmentForm
             $duration = AppointmentPriceCalculator::resolveDuration($service, $pet);
             $totalPrice += $price;
             $totalDuration += $duration;
-            $lines[] = "{$service->name}: €".number_format($price / 100, 2)." ({$duration} min)";
+            $lines[] = "{$service->name}: ".Money::formatCents($price)." ({$duration} min)";
         }
 
-        $lines[] = 'Totale: €'.number_format($totalPrice / 100, 2)." — Durata: {$totalDuration} min";
+        $lines[] = 'Totale: '.Money::formatCents($totalPrice)." — Durata: {$totalDuration} min";
 
         return implode(' · ', $lines);
     }

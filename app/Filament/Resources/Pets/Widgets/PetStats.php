@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Pets\Widgets;
 
 use App\Models\Pet;
+use App\Support\Money;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Number;
 
 class PetStats extends BaseWidget
 {
@@ -24,10 +24,10 @@ class PetStats extends BaseWidget
         /** @var Pet $pet */
         $pet = $this->record->loadCount('appointments')->loadSum('treatments', 'final_price');
 
-        $totalSpendEur = ($pet->treatments_sum_final_price ?? 0) / 100;
+        $totalSpendCents = (int) ($pet->treatments_sum_final_price ?? 0);
 
         return [
-            Stat::make('Spesa totale', Number::currency($totalSpendEur, in: 'EUR', locale: 'it')),
+            Stat::make('Spesa totale', Money::formatCents($totalSpendCents)),
             Stat::make('Appuntamenti', (string) $pet->appointments_count),
         ];
     }

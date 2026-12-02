@@ -17,6 +17,17 @@ class Communication extends Action
 {
     public static function make(?string $name = 'communication'): static
     {
+        $selectable = PreferredChannel::selectable();
+        $options = [];
+        $icons = [];
+        $colors = [];
+
+        foreach ($selectable as $channel) {
+            $options[$channel->value] = $channel->getLabel();
+            $icons[$channel->value] = $channel->getIcon();
+            $colors[$channel->value] = $channel->getColor();
+        }
+
         return parent::make($name)
             ->label('Comunicazione')
             ->icon(Heroicon::OutlinedChatBubbleLeftRight)
@@ -28,21 +39,26 @@ class Communication extends Action
             ->modalSubmitActionLabel('Modifica')
             ->stickyModalFooter()
             ->modalFooterActionsAlignment(Alignment::Center)
-            ->fillForm(fn (Customer $record): array => ['preferred_channel' => $record->preferred_channel])
+            ->fillForm(fn (Customer $record): array => [
+                'preferred_channel' => $record->preferred_channel?->value,
+            ])
             ->schema([
                 ToggleButtons::make('preferred_channel')
                     ->label('Canale preferito')
                     ->hiddenLabel()
-                    ->options(PreferredChannel::class)
-                    ->default(PreferredChannel::Email)
+                    ->options($options)
+                    ->icons($icons)
+                    ->colors($colors)
+                    ->default(PreferredChannel::Email->value)
+                    ->in(array_keys($options))
                     ->inline()
                     ->extraAttributes(['style' => 'justify-content: center'])
                     ->required(),
             ])
             ->action(function (array $data, Customer $record): void {
-                $record->update(['preferred_channel' => $data['preferred_channel']]);
+                $channel = PreferredChannel::from((string) $data['preferred_channel']);
 
-                $channel = PreferredChannel::from($data['preferred_channel']);
+                $record->update(['preferred_channel' => $channel->value]);
 
                 Notification::make()
                     ->success()

@@ -29,19 +29,6 @@ class UserPolicy
         return $this->isAdmin($user) && $this->isMemberOfCurrentTenant($user);
     }
 
-    public function forceDelete(User $user, User $model): bool
-    {
-        return $this->isAdmin($user)
-            && $user->isNot($model)
-            && $this->belongsToCurrentTenant($user, $model);
-    }
-
-    public function restore(User $user, User $model): bool
-    {
-        return $this->isAdmin($user)
-            && $this->belongsToCurrentTenant($user, $model);
-    }
-
     public function update(User $user, User $model): bool
     {
         return $this->isAdmin($user)

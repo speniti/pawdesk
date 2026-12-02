@@ -49,8 +49,6 @@ class SendPrivacyPolicy extends Action
                 $notification->createLog($record);
                 $record->notify($notification);
 
-                $record->update(['gdpr_policy_sent_at' => now()]);
-
                 Notification::make()
                     ->success()
                     ->title('Informativa privacy inviata')

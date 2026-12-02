@@ -8,6 +8,7 @@ use App\Enums\Coat;
 use App\Enums\ServiceCategory;
 use App\Enums\ServiceStatus;
 use App\Filament\Resources\Services\ServiceResource;
+use App\Support\Money;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -17,7 +18,6 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
-use Illuminate\Support\Number;
 
 class ServicesTable
 {
@@ -47,7 +47,7 @@ class ServicesTable
                 TextColumn::make('base_price')
                     ->label('Prezzo base')
                     ->sortable()
-                    ->formatStateUsing(fn ($state): string => Number::currency($state / 100, in: 'EUR', locale: 'it'))
+                    ->formatStateUsing(fn (int $state): string => Money::formatCents($state))
                     ->alignment('right'),
 
                 TextColumn::make('coat')

@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Treatments\Schemas;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Pets\PetResource;
 use App\Models\Treatment;
+use App\Support\Money;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -34,7 +35,7 @@ class TreatmentInfolist
                             ->inlineLabel()
                             ->alignEnd()
                             ->label('Prezzo finale')
-                            ->formatStateUsing(fn (int $state): string => '€'.number_format($state / 100, 2)),
+                            ->formatStateUsing(fn (int $state): string => Money::formatCents($state)),
 
                         TextEntry::make('services')
                             ->label('Servizi eseguiti')
@@ -42,8 +43,8 @@ class TreatmentInfolist
                                 $services = $record->appointment->loadMissing('services')->services;
 
                                 return $services
-                                    ->map(static fn ($service): string => "{$service->name}: €"
-                                        .number_format($service->pivot->applied_price / 100, 2)
+                                    ->map(static fn ($service): string => "{$service->name}: "
+                                        .Money::formatCents((int) $service->pivot->applied_price)
                                         ." ({$service->pivot->duration_minutes} min)")
                                     ->all();
                             })
