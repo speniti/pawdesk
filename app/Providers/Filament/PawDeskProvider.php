@@ -11,6 +11,7 @@ use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Auth\MagicLinkConfirmation;
 use App\Filament\Pages\Auth\Profile;
 use App\Filament\Pages\Auth\RegisterFirstAdmin;
+use App\Filament\Pages\Auth\SessionStepUp;
 use App\Filament\Pages\PublicArea\PrivacyPolicy;
 use App\Filament\Pages\Tenancy\EditTenantSettings;
 use App\Filament\Pages\Tenancy\RegisterTenant;
@@ -66,6 +67,12 @@ class PawDeskProvider extends PanelProvider
                 return [
                     Route::get('/auth/magic-link/{token}', MagicLinkConfirmation::class)
                         ->name('auth.magic-link.verify')
+                        ->middleware('throttle:10,1'),
+                    // Step-up TOTP per il rinnovo del cap assoluto in
+                    // quarantena (#174): custom route senza authMiddleware —
+                    // la pagina si auto-guarda su mount e submit.
+                    Route::get('/auth/session-step-up', SessionStepUp::class)
+                        ->name('auth.session-step-up')
                         ->middleware('throttle:10,1'),
                     Route::get('/auth/email-change/{token}', EmailChangeConfirmation::class)
                         ->name('auth.email-change.verify')
