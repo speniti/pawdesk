@@ -72,6 +72,26 @@ function issueToken(User $user): string
 }
 
 /**
+ * Inserisce una riga REALE nella tabella sessions: con SESSION_DRIVER=array
+ * il runtime non vi scrive, ma la tabella esiste nel database di test
+ * (migration 0001_01_01_000001) e la revoca di sessioni (#159) opera per SQL
+ * diretto — è esattamente ciò che accade in produzione (driver database).
+ */
+function createSessionRowFor(User $user, string $sessionId): string
+{
+    DB::table('sessions')->insert([
+        'id' => $sessionId,
+        'user_id' => $user->getKey(),
+        'ip_address' => '127.0.0.1',
+        'user_agent' => 'Pest',
+        'payload' => base64_encode('test'),
+        'last_activity' => now()->timestamp,
+    ]);
+
+    return $sessionId;
+}
+
+/**
  * Le action MFA vivono nel componente schema della pagina di profilo
  * (EditProfile::content → sezione multi-factor). Il mount via request
  * Livewire (Testable::mountAction/callAction) non risolve silenziosamente
@@ -134,6 +154,35 @@ function mfaSetRegenerateCode(Profile $component, string $code): void
     assert(is_array($mountedActions) && isset($mountedActions[0]['data']));
 
     $mountedActions[0]['data']['code'] = $code;
+    $component->mountedActions = $mountedActions;
+}
+
+/**
+ * Monta la action "Cambia email" del profilo (#159): vive nel belowContent
+ * del campo email, che sta nello schema FORM della pagina. La risoluzione
+ * parte da lì, non da 'content': l'EmbeddedSchema del form renderizza lo
+ * schema per riferimento (HasEmbeddedView) senza esporlo come child schema,
+ * quindi la traversata del content schema non raggiunge mai i campi.
+ */
+function mountEmailChangeAction(Profile $component): void
+{
+    $component->mountAction('changeEmail', [], ['schemaComponent' => 'form']);
+}
+
+/**
+ * Stato dei dati della action montata: le action dentro i componenti schema
+ * non accettano fillForm (è il form della pagina), il dato passa dalla
+ * struttura mountedActions come per le action MFA.
+ *
+ * @param  array<string, mixed>  $data
+ */
+function setMountedActionData(Profile $component, array $data): void
+{
+    $mountedActions = $component->mountedActions;
+
+    assert(is_array($mountedActions) && isset($mountedActions[0]['data']));
+
+    $mountedActions[0]['data'] = array_merge($mountedActions[0]['data'], $data);
     $component->mountedActions = $mountedActions;
 }
 

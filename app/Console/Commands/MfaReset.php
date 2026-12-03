@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Models\User;
 use App\Notifications\MfaResetNotification;
 use App\Services\PendingEmailService;
+use App\Support\SessionRevocation;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -48,6 +49,11 @@ class MfaReset extends Command
             'app_authentication_secret' => null,
             'app_authentication_recovery_codes' => null,
         ])->save();
+
+        // Chi chiede il reset ha perso il fattore forte: le sessioni attive
+        // non sono più fidate, tutte muoiono — nessuna eccezione, il comando
+        // non ha sessione "corrente" da salvare (#159).
+        SessionRevocation::revokeAllFor($user);
 
         Log::info('mfa-reset eseguito', [
             'user_id' => $user->getKey(),

@@ -11,7 +11,9 @@ use App\Notifications\EmailChangeAppliedNotification;
 use App\Notifications\EmailChangeConfirmationNotification;
 use App\Notifications\EmailChangeNoticeNotification;
 use App\Services\PendingEmailService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 use function Pest\Laravel\assertGuest;
@@ -21,10 +23,19 @@ function requestEmailChangeViaProfile(User $user, Tenant $tenant, string $newEma
 {
     bootFilamentPanelAs($user, $tenant);
 
-    Livewire::test(Profile::class)
-        ->fillForm(['email' => $newEmail])
-        ->call('save')
-        ->assertNotified();
+    // Il cambio email vive nella action dedicata "Cambia email" con eventuale
+    // step-up TOTP: gli utenti di questo file sono senza MFA, la richiesta
+    // passa solo per il nuovo indirizzo (#159). Il mount, i dati e la chiamata
+    // passano per l'istanza (vedi nota in Pest.php); l'esito si asserisce sul
+    // pending creato sotto.
+    $component = Livewire::test(Profile::class)->instance();
+
+    assert($component instanceof Profile);
+
+    mountEmailChangeAction($component);
+    setMountedActionData($component, ['newEmail' => $newEmail]);
+
+    $component->callMountedAction();
 
     $pendingEmail = app(PendingEmailService::class)->pendingEmailFor($user);
 
@@ -69,15 +80,27 @@ describe('email change request', function () {
         );
     });
 
-    test('a case-variant of the current address is a normal save', function () {
+    test('a case-variant of the current address is rejected upfront', function () {
         bootFilamentPanelAs($this->user, $this->tenant);
 
-        Livewire::test(Profile::class)
-            ->fillForm(['email' => 'VECCHIO@example.com'])
-            ->call('save')
-            ->assertNotified();
+        $component = Livewire::test(Profile::class)->instance();
 
-        expect($this->user->refresh()->email)->toBe('vecchio@example.com')
+        assert($component instanceof Profile);
+
+        mountEmailChangeAction($component);
+        setMountedActionData($component, ['newEmail' => 'VECCHIO@example.com']);
+
+        $thrown = null;
+
+        try {
+            $component->callMountedAction();
+        } catch (ValidationException $exception) {
+            $thrown = $exception;
+        }
+
+        expect($thrown)->toBeInstanceOf(ValidationException::class)
+            ->and($thrown?->errors())->toHaveKey('mountedActions.0.data.newEmail')
+            ->and($this->user->refresh()->email)->toBe('vecchio@example.com')
             ->and(app(PendingEmailService::class)->pendingEmailFor($this->user))->toBeNull();
 
         Notification::assertNothingSent();
@@ -87,22 +110,25 @@ describe('email change request', function () {
         bootFilamentPanelAs($this->user, $this->tenant);
 
         Livewire::test(Profile::class)
-            ->fillForm(['name' => 'Nome Aggiornato', 'email' => 'nuovo@example.com'])
+            ->fillForm(['name' => 'Nome Aggiornato'])
             ->call('save')
             ->assertNotified();
 
         expect($this->user->refresh()->name)->toBe('Nome Aggiornato')
             ->and($this->user->refresh()->email)->toBe('vecchio@example.com');
 
+        // Il campo email è in sola lettura (disabled + dehydrated(false)):
+        // il suo stato display resta quello dell'indirizzo corrente, il cambio
+        // passa solo dalla action dedicata (#159).
         Livewire::test(Profile::class)
             ->assertFormSet(['email' => 'vecchio@example.com']);
     });
 
-    test('a save with the same email is a normal save and sends nothing', function () {
+    test('a save of the name alone is a normal save and sends nothing', function () {
         bootFilamentPanelAs($this->user, $this->tenant);
 
         Livewire::test(Profile::class)
-            ->fillForm(['name' => 'Stesso Nome', 'email' => 'vecchio@example.com'])
+            ->fillForm(['name' => 'Stesso Nome'])
             ->call('save')
             ->assertNotified();
 
@@ -117,12 +143,24 @@ describe('email change request', function () {
 
         bootFilamentPanelAs($this->user, $this->tenant);
 
-        Livewire::test(Profile::class)
-            ->fillForm(['email' => 'occupata@example.com'])
-            ->call('save')
-            ->assertHasFormErrors(['email']);
+        $component = Livewire::test(Profile::class)->instance();
 
-        expect($this->user->refresh()->email)->toBe('vecchio@example.com');
+        assert($component instanceof Profile);
+
+        mountEmailChangeAction($component);
+        setMountedActionData($component, ['newEmail' => 'occupata@example.com']);
+
+        $thrown = null;
+
+        try {
+            $component->callMountedAction();
+        } catch (ValidationException $exception) {
+            $thrown = $exception;
+        }
+
+        expect($thrown)->toBeInstanceOf(ValidationException::class)
+            ->and($thrown?->errors())->toHaveKey('mountedActions.0.data.newEmail')
+            ->and($this->user->refresh()->email)->toBe('vecchio@example.com');
 
         Notification::assertNothingSent();
     });
@@ -155,6 +193,8 @@ describe('email change request', function () {
         Livewire::test(Profile::class)
             ->assertSee('in attesa di conferma')
             ->assertSee('nuovo@example.com')
+            // Il campo email in sola lettura continua a mostrare l'indirizzo
+            // corrente mentre il cambio è in attesa (#159).
             ->assertFormSet(['email' => 'vecchio@example.com']);
     });
 });
@@ -197,6 +237,61 @@ describe('confirmation page', function () {
 });
 
 describe('link consumption', function () {
+    test('applying the change revokes every session of the user', function () {
+        $links = app(PendingEmailService::class)->issueChange($this->user, 'nuovo@example.com');
+        $other = User::factory()->create();
+
+        createSessionRowFor($this->user, 'sess-vittima-1');
+        createSessionRowFor($this->user, 'sess-vittima-2');
+        createSessionRowFor($other, 'sess-altro-utente');
+
+        Livewire::test(EmailChangeConfirmation::class, ['token' => (string) str($links->confirmUrl)->after('/auth/email-change/')])
+            ->call('confirm')
+            ->assertRedirect('/login');
+
+        expect($this->user->refresh()->email)->toBe('nuovo@example.com')
+            ->and(DB::table('sessions')->where('user_id', $this->user->getKey())->count())->toBe(0)
+            ->and(DB::table('sessions')->where('user_id', $other->getKey())->count())->toBe(1);
+    });
+
+    test('the session that confirms the change is revoked too', function () {
+        // Il link di conferma arriva alla NUOVA mailbox: nel takeover è
+        // l'attaccante a cliccarlo, autenticato con il cookie rubato della
+        // vittima. "Tieni la sessione corrente" terrebbe in vita proprio lui,
+        // quindi la revoca è TOTALE, senza eccezioni (#159).
+        bootFilamentPanelAs($this->user, $this->tenant);
+
+        $currentSessionId = createSessionRowFor($this->user, session()->getId());
+        createSessionRowFor($this->user, 'sess-altro-dispositivo');
+
+        $links = app(PendingEmailService::class)->issueChange($this->user, 'nuovo@example.com');
+
+        Livewire::test(EmailChangeConfirmation::class, ['token' => (string) str($links->confirmUrl)->after('/auth/email-change/')])
+            ->call('confirm')
+            ->assertRedirect('/login');
+
+        expect($this->user->refresh()->email)->toBe('nuovo@example.com')
+            ->and(DB::table('sessions')->where('user_id', $this->user->getKey())->pluck('id')->all())->toBe([])
+            ->and(DB::table('sessions')->where('id', $currentSessionId)->exists())->toBeFalse();
+    });
+
+    test('a rejected change leaves every session untouched', function () {
+        $links = app(PendingEmailService::class)->issueChange($this->user, 'contesa@example.com');
+
+        createSessionRowFor($this->user, 'sess-1');
+        createSessionRowFor($this->user, 'sess-2');
+
+        User::factory()->create(['email' => 'contesa@example.com']);
+
+        Livewire::test(EmailChangeConfirmation::class, ['token' => (string) str($links->confirmUrl)->after('/auth/email-change/')])
+            ->call('confirm')
+            ->assertRedirect()
+            ->assertNotified("Non è stato possibile applicare il cambio dell'email.");
+
+        expect($this->user->refresh()->email)->toBe('vecchio@example.com')
+            ->and(DB::table('sessions')->where('user_id', $this->user->getKey())->count())->toBe(2);
+    });
+
     test('applies the change for a guest visitor without authenticating them', function () {
         $links = app(PendingEmailService::class)->issueChange($this->user, 'nuovo@example.com');
 

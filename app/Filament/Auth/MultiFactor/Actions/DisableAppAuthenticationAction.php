@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Auth\MultiFactor\Actions;
 
 use App\Filament\Auth\MultiFactor\PawDeskAppAuthentication;
+use App\Support\SessionRevocation;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\Contracts\HasActions;
@@ -172,6 +173,13 @@ class DisableAppAuthenticationAction
                         $appAuthentication->saveRecoveryCodes($user, null);
                     }
                 });
+
+                // L'attore ha appena dimostrato il possesso del fattore
+                // (TOTP o codice di recupero verificati): la sua sessione
+                // corrente resta, le altre muoiono — un cookie rubato non può
+                // restare attivo su un account che ha appena perso la
+                // protezione forte (#159).
+                SessionRevocation::revokeOthersFor($user);
 
                 Notification::make()
                     ->title('Autenticazione a due fattori disattivata')

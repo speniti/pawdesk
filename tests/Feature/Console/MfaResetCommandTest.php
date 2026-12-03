@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Notifications\MfaResetNotification;
 use App\Services\PendingEmailService;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
@@ -75,6 +76,25 @@ test('mfa reset notifies the pending email address too', function () {
         MfaResetNotification::class,
         fn (MfaResetNotification $notification, array $channels, AnonymousNotifiable $notifiable): bool => $notifiable->routes['mail'] === 'nuova@example.com',
     );
+});
+
+test('mfa reset revokes every session of the user', function () {
+    // Chi chiede il reset ha perso il fattore forte dopo una verifica umana
+    // fuori banda: le sessioni attive non sono più fidate, tutte muoiono —
+    // nessuna eccezione, il comando non ha sessione "corrente" da salvare
+    // (#159).
+    $user = User::factory()->withMfa()->create();
+    $other = User::factory()->create();
+
+    createSessionRowFor($user, 'sess-1');
+    createSessionRowFor($user, 'sess-2');
+    createSessionRowFor($other, 'sess-altro-utente');
+
+    artisan('pawdesk:mfa-reset', ['user' => (string) $user->getKey(), '--force' => true])
+        ->assertSuccessful();
+
+    expect(DB::table('sessions')->where('user_id', $user->getKey())->count())->toBe(0)
+        ->and(DB::table('sessions')->where('user_id', $other->getKey())->count())->toBe(1);
 });
 
 test('mfa reset without force asks for confirmation and aborts keeping the secret', function () {

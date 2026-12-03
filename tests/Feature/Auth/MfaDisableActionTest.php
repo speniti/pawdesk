@@ -6,6 +6,7 @@ use App\Filament\Pages\Auth\Profile;
 use App\Models\Tenant;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -85,6 +86,39 @@ test('mfa can be disabled with a recovery code', function () {
 
     expect($fresh->app_authentication_secret)->toBeNull()
         ->and($fresh->app_authentication_recovery_codes)->toBeNull();
+});
+
+test('disabling mfa revokes every other session of the user', function () {
+    // Chi disattiva ha appena dimostrato il possesso del fattore: la sua
+    // sessione corrente sopravvive, tutte le altre muoiono — un cookie
+    // rubato non resta attivo su un account che ha appena perso la
+    // protezione forte (#159).
+    ['provider' => $provider] = mfaCodesFor($this->admin);
+    $code = $provider->getCurrentCode($this->admin);
+
+    $otherUser = User::factory()->forTenant($this->tenant)->create();
+
+    $currentSessionId = createSessionRowFor($this->admin, session()->getId());
+    createSessionRowFor($this->admin, 'sess-altro-dispositivo');
+    createSessionRowFor($otherUser, 'sess-altro-utente');
+
+    $component = Livewire::test(Profile::class)->instance();
+
+    assert($component instanceof Profile);
+
+    mfaMountDisableAction($component);
+    mfaSetDisableCode($component, $code);
+
+    $component->callMountedAction();
+
+    $fresh = $this->admin->fresh();
+
+    assert($fresh instanceof User);
+
+    expect($fresh->app_authentication_secret)->toBeNull()
+        ->and(DB::table('sessions')->where('id', $currentSessionId)->exists())->toBeTrue()
+        ->and(DB::table('sessions')->where('id', 'sess-altro-dispositivo')->exists())->toBeFalse()
+        ->and(DB::table('sessions')->where('id', 'sess-altro-utente')->exists())->toBeTrue();
 });
 
 test('code attempts are rate limited after five failures', function () {
