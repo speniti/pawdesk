@@ -551,7 +551,7 @@ test('exhausting the rate limiter hard-expires the session immediately', functio
     expect(session(EnforceSessionLifetime::QUARANTINED_AT_KEY))->toBeNull();
 });
 
-test('livewire updates of the step-up page pass the persistent middleware in quarantine', function () {
+test('livewire updates of the step-up page stay usable in quarantine', function () {
     // La route step-up è una custom route SENZA authMiddleware: non porta
     // il persistent middleware (questo appartiene solo alle route
     // autenticate del pannello), quindi i suoi update Livewire NON passano
@@ -652,4 +652,54 @@ test('livewire updates of panel routes in quarantine redirect to the step-up pag
 
     assertAuthenticatedAs($user);
     expect(session(EnforceSessionLifetime::QUARANTINED_AT_KEY))->toBe($quarantineAt->timestamp);
+});
+
+test('quarantine entry on a livewire update does not pollute url.intended', function () {
+    // Il ramo X-Livewire dell'INGRESSO in quarantena (review laravel-
+    // specialist 03/12/2026, I3): su un update persistent il fullUrl sarebbe
+    // l'endpoint update con la sua query — come url.intended non va scritto,
+    // il rinnovo con codice valido rimanda al default (pannello) invece che
+    // a un endpoint rotto.
+    $loginAt = Carbon::create(2026, 12, 3, 8, 0, 0);
+    $capAt = $loginAt->copy()->addHours(72);
+
+    $tenant = Tenant::factory()->create();
+    ['user' => $user] = challengeUser(['role' => UserRole::Admin]);
+    $user->tenants()->attach($tenant);
+
+    $customer = Customer::factory()->for($tenant)->create();
+
+    actingAs($user);
+    withSession(mfaSessionFor($user, $loginAt));
+
+    // Snapshot PRIMA del cap (sessione senza stamp di quarantena).
+    travelTo($loginAt->copy()->addHours(71)->addMinutes(59));
+
+    $html = $this->get("/{$tenant->slug}/customers/{$customer->id}/edit")
+        ->assertOk()
+        ->getContent();
+
+    $snapshot = Utils::extractAttributeDataFromHtml($html, 'wire:snapshot');
+
+    expect($snapshot)->toBeArray();
+
+    // Oltre il cap: l'INGRESSO in quarantena avviene SULL'UPDATE.
+    travelTo($capAt);
+
+    $response = $this->postJson(EndpointResolver::updatePath(), [
+        'components' => [[
+            'snapshot' => json_encode($snapshot),
+            'updates' => [],
+            'calls' => [],
+        ]],
+    ], ['X-Livewire' => '1']);
+
+    expect($response->getStatusCode())->toBe(302)
+        ->and($response->headers->get('Location'))->toBe(url('/auth/session-step-up'));
+
+    assertAuthenticatedAs($user);
+
+    // NESSUN url.intended scritto: il submit della step-up rimanderebbe al
+    // default (pannello), mai a /livewire/... con la query sporca.
+    expect(session('url.intended'))->toBeNull();
 });

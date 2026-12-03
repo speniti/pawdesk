@@ -9,6 +9,7 @@ use Closure;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
 use Filament\Facades\Filament;
 use Illuminate\Contracts\Session\Middleware\AuthenticatesSessions;
+use Illuminate\Contracts\Session\Session;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -60,10 +61,39 @@ class EnforceSessionLifetime implements AuthenticatesSessions
     /**
      * Route della pagina di rinnovo via step-up TOTP (#174). Il nome COMPLETO
      * include i prefissi di Filament (filament.<panel-id>.) e serve sia a
-     * routeIs (esenzione dal redirect: gli update Livewire della pagina
-     * passano dal persistent middleware) sia a route() per il redirect.
+     * route() per il redirect sia a routeIs nell'esenzione difensiva sotto.
+     *
+     * NOTA (review laravel-specialist 03/12/2026, m1): la route step-up è una
+     * custom route SENZA authMiddleware — non porta il persistent middleware,
+     * quindi gli update Livewire della pagina NON passano mai da qui e il
+     * ramo routeIs è irrangiungibile oggi (puro defense-in-depth). La
+     * protezione reale della pagina è la self-guardia di mount+submit in
+     * SessionStepUp.
      */
     public const string STEP_UP_ROUTE_NAME = 'filament.pawdesk.auth.session-step-up';
+
+    /**
+     * La definizione UNICA di "sessione MFA-privilegiata": flag verificato +
+     * hash in sessione coincidente col secret corrente dell'utente. Il gate
+     * del middleware e la pagina di step-up devono concordare SEMPRE su cosa
+     * abbia il privilegio 72h — un drift tra le due copie renderebbe la
+     * pagina più permissiva del gate (review laravel-specialist 03/12/2026,
+     * m2; sostituisce la copia locale di SessionStepUp).
+     */
+    public static function isMfaPrivileged(mixed $user, Session $session): bool
+    {
+        $currentSecret = $user instanceof HasAppAuthentication
+            ? $user->getAppAuthenticationSecret()
+            : null;
+
+        $verifiedSecretHash = $session->get(self::MFA_SECRET_HASH_KEY);
+
+        return $session->get(self::MFA_VERIFIED_KEY) === true
+            && is_string($currentSecret)
+            && $currentSecret !== ''
+            && is_string($verifiedSecretHash)
+            && hash_equals($verifiedSecretHash, hash('sha256', $currentSecret));
+    }
 
     /**
      * @param  Closure(Request): Response  $next
@@ -91,16 +121,7 @@ class EnforceSessionLifetime implements AuthenticatesSessions
         // Modello senza il contract MFA (impossibile oggi con l'unico guard
         // App\Models\User, idioma Filament di DisableAppAuthenticationAction):
         // niente privilegio 72h, solo il tetto 12h.
-        $currentSecret = $user instanceof HasAppAuthentication
-            ? $user->getAppAuthenticationSecret()
-            : null;
-        $verifiedSecretHash = $request->session()->get(self::MFA_SECRET_HASH_KEY);
-
-        $mfaPrivileged = $request->session()->get(self::MFA_VERIFIED_KEY) === true
-            && is_string($currentSecret)
-            && $currentSecret !== ''
-            && is_string($verifiedSecretHash)
-            && hash_equals($verifiedSecretHash, hash('sha256', $currentSecret));
+        $mfaPrivileged = self::isMfaPrivileged($user, $request->session());
 
         $now = now()->timestamp;
         $startedAt = $request->session()->get(self::STARTED_AT_KEY);
@@ -112,7 +133,10 @@ class EnforceSessionLifetime implements AuthenticatesSessions
         $quarantinedAt = $request->session()->get(self::QUARANTINED_AT_KEY);
 
         if ($quarantinedAt !== null) {
-            return $this->quarantineResponse($request, $next, $mfaPrivileged);
+            // Lo stamp e l'istante vengono passati UNA volta sola: rileggerli
+            // nelle sotto-routine potrebbe a cavallo di secondo dare valori
+            // divergenti (review laravel-specialist 03/12/2026, I2).
+            return $this->quarantineResponse($request, $next, $mfaPrivileged, $quarantinedAt, $now);
         }
 
         $maxLifetimeSeconds = $mfaPrivileged
@@ -163,15 +187,13 @@ class EnforceSessionLifetime implements AuthenticatesSessions
      *
      * @param  Closure(Request): Response  $next
      */
-    private function quarantineResponse(Request $request, Closure $next, bool $mfaPrivileged): Response
+    private function quarantineResponse(Request $request, Closure $next, bool $mfaPrivileged, mixed $quarantinedAt, int $now): Response
     {
-        $quarantinedAt = $request->session()->get(self::QUARANTINED_AT_KEY);
-
-        if (! is_int($quarantinedAt) || $quarantinedAt <= 0 || $quarantinedAt > (now()->timestamp + self::MAX_CLOCK_SKEW_SECONDS)) {
+        if (! is_int($quarantinedAt) || $quarantinedAt <= 0 || $quarantinedAt > ($now + self::MAX_CLOCK_SKEW_SECONDS)) {
             return $this->expireSession($request);
         }
 
-        if ((now()->timestamp - $quarantinedAt) >= self::QUARANTINE_TTL_SECONDS) {
+        if (($now - $quarantinedAt) >= self::QUARANTINE_TTL_SECONDS) {
             // Il TTL rende la quarantena un cul-de-sac NON perpetuo: senza
             // questa uscita, ogni richiesta alla step-up rinfrescherebbe
             // last_activity e il GC di Laravel non toccherebbe mai la riga.

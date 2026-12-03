@@ -10,7 +10,6 @@ use App\Models\User;
 use App\Support\SessionHardExpire;
 use Closure;
 use Filament\Actions\Action;
-use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\SimplePage;
@@ -23,10 +22,8 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\TextSize;
-use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Validation\ValidationException;
 use LogicException;
 use SensitiveParameter;
 
@@ -124,7 +121,7 @@ class SessionStepUp extends SimplePage
                             // legato al privilegio in sessione: il ri-registro
                             // dell'authenticator a sessione aperta non rinnova
                             // mai la quarantena (#174).
-                            if (! $this->secretMatchesPrivilege($user)) {
+                            if (! EnforceSessionLifetime::isMfaPrivileged($user, app('session.store'))) {
                                 $fail('Il codice non è valido. Riprova.');
 
                                 return;
@@ -179,7 +176,7 @@ class SessionStepUp extends SimplePage
                                     return;
                                 }
 
-                                if (! $this->secretMatchesPrivilege($user)) {
+                                if (! EnforceSessionLifetime::isMfaPrivileged($user, app('session.store'))) {
                                     $fail('Codice di recupero non valido.');
 
                                     return;
@@ -272,13 +269,10 @@ class SessionStepUp extends SimplePage
         // ogni 61s) NON deve dipendere da un default upstream.
         RateLimiter::hit($rateLimitKey, 60);
 
-        try {
-            $formSchema->validate();
-        } catch (ValidationException $exception) {
-            // RE-THROW obbligatorio: Livewire mette gli errori nel bag e
-            // ri-renderizza il form con i messaggi sotto i campi (#76).
-            throw $exception;
-        }
+        // La ValidationException NON viene inghiottita: Livewire intercetta
+        // l'eccezione, mette gli errori nel bag e ri-renderizza il form con
+        // i messaggi sotto i campi (#76).
+        $formSchema->validate();
 
         // Verifica superata: nuovo window di 72h dalla verifica (non dal
         // login), quarantena terminata, ritorno al lavoro in corso.
@@ -320,7 +314,7 @@ class SessionStepUp extends SimplePage
             || $quarantinedAt <= 0
             || $quarantinedAt > (now()->timestamp + EnforceSessionLifetime::MAX_CLOCK_SKEW_SECONDS)
             || (now()->timestamp - $quarantinedAt) >= EnforceSessionLifetime::QUARANTINE_TTL_SECONDS
-            || ! $this->secretMatchesPrivilege($user)
+            || ! EnforceSessionLifetime::isMfaPrivileged($user, app('session.store'))
         ) {
             // Stamp malformato (fail-closed), TTL scaduto o privilegio perso
             // (ri-registro/disattivazione MFA da altra sessione): hard-expire
@@ -345,27 +339,6 @@ class SessionStepUp extends SimplePage
         redirect()
             ->to(Filament::getLoginUrl() ?? '/')
             ->with('danger', "La tua sessione è scaduta. Effettua nuovamente l'accesso.");
-    }
-
-    /**
-     * Il secret MFA corrente dell'utente deve coincidere con l'hash legato
-     * al privilegio scritto in sessione al login: è lo stesso binding del
-     * middleware, verificato QUI per i flussi che il persistent middleware
-     * non copre (GET pieni di questa route, window tra mount e submit).
-     */
-    private function secretMatchesPrivilege(Authenticatable $user): bool
-    {
-        $currentSecret = $user instanceof HasAppAuthentication
-            ? $user->getAppAuthenticationSecret()
-            : null;
-
-        $verifiedSecretHash = session()->get(EnforceSessionLifetime::MFA_SECRET_HASH_KEY);
-
-        return session()->get(EnforceSessionLifetime::MFA_VERIFIED_KEY) === true
-            && is_string($currentSecret)
-            && $currentSecret !== ''
-            && is_string($verifiedSecretHash)
-            && hash_equals($verifiedSecretHash, hash('sha256', $currentSecret));
     }
 
     private function stepUpProvider(): PawDeskAppAuthentication
