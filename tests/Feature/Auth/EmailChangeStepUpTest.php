@@ -45,6 +45,14 @@ function mountedEmailChangeComponent(): Profile
     return $component;
 }
 
+test('the profile page renders the email change button', function () {
+    // Pin del percorso di PRODUZIONE (review laravel-specialist 03/12/2026,
+    // #159 m4): i test under mount in-memory la action, ma nulla fallirebbe
+    // se il render del bottone si rompesse (es. regressione sul belowContent
+    // del campo email). Questo pin esercita il render reale dello schema.
+    Livewire::test(Profile::class)->assertSee('Cambia email');
+});
+
 test('without mfa the change proceeds with only the new address', function () {
     $component = mountedEmailChangeComponent();
 

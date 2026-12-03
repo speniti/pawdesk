@@ -7,6 +7,7 @@ use App\Filament\Pages\Auth\Profile;
 use App\Models\Tenant;
 use App\Models\User;
 use Filament\Actions\Action;
+use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
 use Filament\Facades\Filament;
 use Filament\Schemas\Schema;
 use Livewire\Livewire;
@@ -41,7 +42,8 @@ test('the totp verification window is tightened to one timestep', function () {
     actingAs($user);
     bootFilamentPanel($tenant);
 
-    $provider = Filament::getMultiFactorAuthenticationProviders()['app'] ?? null;
+    $provider = collect(Filament::getMultiFactorAuthenticationProviders())
+        ->first(fn (MultiFactorAuthenticationProvider $candidate): bool => $candidate instanceof PawDeskAppAuthentication);
 
     assert($provider instanceof PawDeskAppAuthentication);
 

@@ -45,15 +45,19 @@ class MfaReset extends Command
             return self::SUCCESS;
         }
 
+        // Revoca PRIMA del clear del fattore: le due operazioni girano senza
+        // transazione (sessions può stare su una connection dedicata) e la
+        // direzione del fallimento conta (#159, review laravel-specialist
+        // 03/12/2026 m2) — un crash qui dopo la revoca lascia un account
+        // protetto da MFA con sessioni morte (negazione di servizio), mentre
+        // l'ordine inverso rimuoverebbe il fattore lasciando vivi i cookie
+        // potenzialmente rubati (breach).
+        SessionRevocation::revokeAllFor($user);
+
         $user->forceFill([
             'app_authentication_secret' => null,
             'app_authentication_recovery_codes' => null,
         ])->save();
-
-        // Chi chiede il reset ha perso il fattore forte: le sessioni attive
-        // non sono più fidate, tutte muoiono — nessuna eccezione, il comando
-        // non ha sessione "corrente" da salvare (#159).
-        SessionRevocation::revokeAllFor($user);
 
         Log::info('mfa-reset eseguito', [
             'user_id' => $user->getKey(),

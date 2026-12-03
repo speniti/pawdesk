@@ -293,6 +293,13 @@ class Profile extends EditProfile
                 ->visible(fn (): bool => $isRecoverable && (! $get('useRecoveryCode'))))
             ->validationAttribute('codice corrente')
             ->required(fn (Get $get): bool => (! $isRecoverable) || (! $get('useRecoveryCode')) || blank($get('recoveryCode')))
+            // Coppia vendor (getChallengeFormComponents, parity della review
+            // laravel-specialist 03/12/2026, #159 m1): nel percorso recovery il
+            // campo TOTP è escluso da dehydration E dalla validazione — un
+            // futuro state cast che converte null in '' non farebbe fallire il
+            // recupero con "Il codice non è valido".
+            ->dehydrated(fn (Get $get): bool => (! $isRecoverable) || (! $get('useRecoveryCode')) || blank($get('recoveryCode')))
+            ->validatedWhenNotDehydrated(false)
             ->rule(function () use ($provider, $user): Closure {
                 return function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail) use ($provider, $user): void {
                     // Secret esplicito dallo stato salvato dell'utente e
