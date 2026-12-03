@@ -5,7 +5,7 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite",
-    "lint:scripts": "eslint --no-error-on-unmatched-pattern resources/**/*.js *.config.js *.config.mjs",
+    "lint:scripts": "eslint --no-error-on-unmatched-pattern \"resources/**/*.js\" \"*.config.js\" \"*.config.mjs\"",
     "lint:styles": "stylelint \"resources/**/*.css\" --allow-empty-input"
   },
   "devDependencies": {
