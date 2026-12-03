@@ -23,6 +23,5 @@ stylelint.config.js
 .prettierrc
 .prettierignore
 .stylelintrc
-tsconfig.json
 public/hot
 database/*.sqlite*

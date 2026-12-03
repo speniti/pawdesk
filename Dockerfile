@@ -33,7 +33,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-COPY *.config.ts ./
+COPY vite.config.mjs ./
 COPY resources/ resources/
 COPY app/ app/
 

@@ -21,17 +21,14 @@ updates:
   - package-ecosystem: npm
     directory: /
     # Dev deps raggruppate in UNA PR (major incluse): i major accoppiati
-    # (stylelint + stylelint-config-standard, typescript + typescript-eslint)
-    # non possono viaggiare separati senza rompere la risoluzione peer
-    # (#123/#128/#127).
+    # (stylelint + stylelint-config-standard) non possono viaggiare separati
+    # senza rompere la risoluzione peer (#123/#128). Lo stack typescript +
+    # typescript-eslint è stato rimosso (#173): nessun ignore resta necessario
+    # e il peer blocker "typescript <6.1.0" (TS 7, typescript-eslint#10940)
+    # non esiste più.
     groups:
       npm-dev:
         dependency-type: development
-    # typescript-eslint 8.x dichiara peer "typescript <6.1.0" (verificato su
-    # registry): TS 7 rompe npm ci finché non esce una major compatibile.
-    ignore:
-      - dependency-name: typescript
-        versions: ['7.x']
     schedule:
       interval: weekly
 
