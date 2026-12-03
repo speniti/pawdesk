@@ -202,15 +202,10 @@ test('malformed quarantine stamp fails closed', function (mixed $stamp) {
     $user->tenants()->attach($tenant);
 
     actingAs($user);
-
-    $sessionData = [
+    withSession([
         ...mfaSessionFor($user, $loginAt),
         EnforceSessionLifetime::QUARANTINED_AT_KEY => $stamp,
-    ];
-
-    if ($stamp !== '__MISSING__') {
-        withSession($sessionData);
-    }
+    ]);
 
     travelTo($quarantineAt);
 
@@ -218,7 +213,6 @@ test('malformed quarantine stamp fails closed', function (mixed $stamp) {
 
     assertGuest();
 })->with([
-    'missing' => ['__MISSING__'],
     'string timestamp' => ['1764748800'],
     'float timestamp' => [1764748800.0],
     'boolean true' => [true],
@@ -255,9 +249,10 @@ test('voluntary logout works in quarantine without the step-up redirect', functi
 });
 
 test('the step-up page renders the otp challenge for a quarantined session', function () {
-    // La route della step-up è una custom route del pannello: raggiungibile
-    // in quarantena (il middleware la esenta via routeIs) e con la challenge
-    // OTP segmentata già collaudata (#174).
+    // La route della step-up è una custom route del pannello SENZA
+    // authMiddleware (review laravel-specialist 03/12/2026, m3 — il
+    // middleware non la vede mai sui GET pieni): raggiungibile in
+    // quarantena e con la challenge OTP segmentata già collaudata (#174).
     $loginAt = Carbon::create(2026, 12, 3, 8, 0, 0);
     $quarantineAt = $loginAt->copy()->addHours(72);
 
@@ -278,8 +273,6 @@ test('the step-up page renders the otp challenge for a quarantined session', fun
         ->assertOk()
         ->assertSee('Rinnova la sessione')
         ->assertSee('Codice della tua app authenticator');
-
-    Livewire::test(SessionStepUp::class)->assertSuccessful();
 });
 
 test('a valid code refreshes the cap from the verification and returns to the intended url', function () {
@@ -318,13 +311,10 @@ test('a valid code refreshes the cap from the verification and returns to the in
     expect(session(EnforceSessionLifetime::STARTED_AT_KEY))->toBe($verificationAt->timestamp)
         ->and(session(EnforceSessionLifetime::QUARANTINED_AT_KEY))->toBeNull();
 
-    actingAs($user);
-    withSession([
-        EnforceSessionLifetime::STARTED_AT_KEY => session(EnforceSessionLifetime::STARTED_AT_KEY),
-        EnforceSessionLifetime::MFA_VERIFIED_KEY => true,
-        EnforceSessionLifetime::MFA_SECRET_HASH_KEY => hash('sha256', (string) $user->getAppAuthenticationSecret()),
-    ]);
-
+    // I get successivi usano lo stato di sessione prodotto da submit (nessun
+    // rewrite): submit deve PRESERVARE il privilegio MFA e l'autenticazione
+    // (review test-automator 03/12/2026, m2 — il rewrite mascherava una
+    // regression su submit).
     travelTo($verificationAt->copy()->addHours(72)->subSecond());
     get("/{$tenant->slug}")->assertOk();
 
@@ -362,6 +352,65 @@ test('a recovery code refreshes the cap the same way', function () {
         ->and(session(EnforceSessionLifetime::QUARANTINED_AT_KEY))->toBeNull();
 });
 
+test('an invalid recovery code keeps the session quarantined and reports the error', function () {
+    $loginAt = Carbon::create(2026, 12, 3, 8, 0, 0);
+    $quarantineAt = $loginAt->copy()->addHours(72);
+
+    $tenant = Tenant::factory()->create();
+    ['user' => $user] = challengeUser(['role' => UserRole::Admin]);
+    $user->tenants()->attach($tenant);
+
+    actingAs($user);
+    bootFilamentPanel($tenant);
+    withSession([
+        ...mfaSessionFor($user, $loginAt),
+        EnforceSessionLifetime::QUARANTINED_AT_KEY => $quarantineAt->timestamp,
+    ]);
+
+    travelTo($quarantineAt->copy()->addMinutes(5));
+
+    $component = Livewire::test(SessionStepUp::class)
+        ->set('data.app.useRecoveryCode', true)
+        ->set('data.app.recoveryCode', 'codice-inesistente')
+        ->call('submit');
+
+    assertAuthenticatedAs($user);
+    expect(session(EnforceSessionLifetime::QUARANTINED_AT_KEY))->toBe($quarantineAt->timestamp);
+
+    $component->assertHasErrors(['data.app.recoveryCode']);
+});
+
+test('without url.intended the renewal redirects to the panel default', function () {
+    // Il fallback di redirect()->intended(): ingresso in quarantena avvenuto
+    // su un update Livewire (nessun url.intended scritto) — dopo il rinnovo
+    // l'utente atterra sul pannello, mai su un endpoint rotto (#174).
+    $loginAt = Carbon::create(2026, 12, 3, 8, 0, 0);
+    $quarantineAt = $loginAt->copy()->addHours(72);
+
+    $tenant = Tenant::factory()->create();
+    ['user' => $user, 'provider' => $provider] = challengeUser(['role' => UserRole::Admin]);
+    $user->tenants()->attach($tenant);
+
+    actingAs($user);
+    bootFilamentPanel($tenant);
+    withSession([
+        ...mfaSessionFor($user, $loginAt),
+        EnforceSessionLifetime::QUARANTINED_AT_KEY => $quarantineAt->timestamp,
+    ]);
+
+    travelTo($quarantineAt->copy()->addMinutes(5));
+
+    $code = $provider->getCurrentCode($user);
+
+    Livewire::test(SessionStepUp::class)
+        ->set('data.app.digits', mb_str_split($code))
+        ->call('submit')
+        ->assertRedirect(Filament::getUrl());
+
+    assertAuthenticatedAs($user);
+    expect(session(EnforceSessionLifetime::QUARANTINED_AT_KEY))->toBeNull();
+});
+
 test('an invalid code keeps the session quarantined and reports the error', function () {
     $loginAt = Carbon::create(2026, 12, 3, 8, 0, 0);
     $quarantineAt = $loginAt->copy()->addHours(72);
@@ -396,6 +445,11 @@ test('re-enrolling mfa during quarantine rejects codes from the new secret and h
     // dell'authenticator a sessione aperta non rinnova la quarantena — il
     // codice del NUOVO secret non viene mai accettato e la sessione muore
     // (hard-expire, come per il middleware) (#174).
+    //
+    // Il mount avviene PRIMA della mutazione (review test-automator
+    // 03/12/2026, M1): il componente Livewire non si ri-monta tra mount e
+    // submit, quindi la guardia di submit deve esercitarsi DOPO — il
+    // contrario maschererebbe la guardia col fallimento del mount.
     config(['session.driver' => 'database']);
 
     $loginAt = Carbon::create(2026, 12, 3, 8, 0, 0);
@@ -415,19 +469,106 @@ test('re-enrolling mfa during quarantine rejects codes from the new secret and h
     $sessionId = createSessionRowFor($user, session()->getId());
     $this->withCookie((string) config('session.cookie'), $sessionId);
 
-    // Ri-registro DURANTE la quarantena, con codice del nuovo secret valido.
+    travelTo($quarantineAt->copy()->addMinutes(5));
+
+    // Mount con quarantena VALIDA: la pagina si apre.
+    $component = Livewire::test(SessionStepUp::class);
+
+    assertAuthenticatedAs($user);
+
+    // Ri-registro DOPO il mount, con codice del nuovo secret valido.
     $provider->saveSecret($user, $provider->generateSecret());
     $newCode = $provider->getCurrentCode($user);
 
-    travelTo($quarantineAt->copy()->addMinutes(5));
-
-    Livewire::test(SessionStepUp::class)
+    $component
         ->set('data.app.digits', mb_str_split($newCode))
         ->call('submit');
 
     assertGuest();
     expect(DB::table('sessions')->where('id', $sessionId)->exists())->toBeFalse();
 });
+
+test('ttl expiring after the mount hard-expires at submit time', function () {
+    // La pagina RESTA APERTA oltre il TTL: il submit non deve rinnovare
+    // nulla perché il componente non si ri-monta — la guardia ripetuta in
+    // submit è ciò che impedisce il rinnovo tardivo (review test-automator
+    // 03/12/2026, M1: la rimozione di guardQuarantine() da submit era un
+    // mutant sopravvissuto) (#174).
+    config(['session.driver' => 'database']);
+
+    $loginAt = Carbon::create(2026, 12, 3, 8, 0, 0);
+    $quarantineAt = $loginAt->copy()->addHours(72);
+
+    $tenant = Tenant::factory()->create();
+    ['user' => $user, 'provider' => $provider] = challengeUser(['role' => UserRole::Admin]);
+    $user->tenants()->attach($tenant);
+
+    actingAs($user);
+    bootFilamentPanel($tenant);
+    withSession([
+        ...mfaSessionFor($user, $loginAt),
+        EnforceSessionLifetime::QUARANTINED_AT_KEY => $quarantineAt->timestamp,
+    ]);
+
+    $sessionId = createSessionRowFor($user, session()->getId());
+    $this->withCookie((string) config('session.cookie'), $sessionId);
+
+    travelTo($quarantineAt->copy()->addMinutes(5));
+
+    // Mount con quarantena ancora valida.
+    $component = Livewire::test(SessionStepUp::class);
+
+    assertAuthenticatedAs($user);
+
+    // L'utente inserisce il codice PRIMA che il TTL scada, e lo sottomette
+    // DOPO: il codice è valido ma la quarantena no più.
+    $code = $provider->getCurrentCode($user);
+
+    travelTo($quarantineAt->copy()->addSeconds(EnforceSessionLifetime::QUARANTINE_TTL_SECONDS));
+
+    $component
+        ->set('data.app.digits', mb_str_split($code))
+        ->call('submit');
+
+    assertGuest();
+    expect(DB::table('sessions')->where('id', $sessionId)->exists())->toBeFalse();
+});
+
+test('malformed quarantine stamp fails closed on the page itself', function (mixed $stamp) {
+    // La route step-up non passa dal middleware (custom route senza
+    // authMiddleware): la validazione dello stamp nella guardia della
+    // pagina è AUTONOMA — uno stamp nel futuro renderebbe now-quarantinedAt
+    // negativo e renderebbe il TTL inefficace lì (review test-automator
+    // 03/12/2026, M2: mutant sopravvissuto) (#174).
+    $loginAt = Carbon::create(2026, 12, 3, 8, 0, 0);
+    $quarantineAt = $loginAt->copy()->addHours(72);
+
+    $tenant = Tenant::factory()->create();
+    ['user' => $user] = challengeUser(['role' => UserRole::Admin]);
+    $user->tenants()->attach($tenant);
+
+    actingAs($user);
+    bootFilamentPanel($tenant);
+    withSession([
+        ...mfaSessionFor($user, $loginAt),
+        EnforceSessionLifetime::QUARANTINED_AT_KEY => $stamp,
+    ]);
+
+    travelTo($quarantineAt);
+
+    get('/auth/session-step-up')->assertRedirect('/login');
+
+    assertGuest();
+})->with([
+    'string timestamp' => ['1764748800'],
+    'float timestamp' => [1764748800.0],
+    'boolean true' => [true],
+    'zero' => [0],
+    'negative' => [-10],
+    'beyond clock skew in the future' => [
+        Carbon::create(2026, 12, 3, 8, 0, 0)->addHours(72)->timestamp + EnforceSessionLifetime::MAX_CLOCK_SKEW_SECONDS + 1,
+    ],
+]);
 
 test('expired quarantine ttl hard-expires from the page itself', function () {
     // I GET pieni della route step-up NON passano dal middleware (custom
@@ -543,9 +684,10 @@ test('exhausting the rate limiter hard-expires the session immediately', functio
         assertAuthenticatedAs($user);
     }
 
-    // Il 6° tentativo trippa il limiter: hard-expire immediato.
+    // Il 6° tentativo trippa il limiter: hard-expire immediato, al login.
     $component->set('data.app.digits', ['0', '0', '0', '0', '0', '0'])
-        ->call('submit');
+        ->call('submit')
+        ->assertRedirect('/login');
 
     assertGuest();
     expect(session(EnforceSessionLifetime::QUARANTINED_AT_KEY))->toBeNull();

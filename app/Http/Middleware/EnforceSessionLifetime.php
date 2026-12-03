@@ -151,9 +151,11 @@ class EnforceSessionLifetime implements AuthenticatesSessions
                 // vita della quarantena non si rinnova con l'uso.
                 $request->session()->put(self::QUARANTINED_AT_KEY, $now);
 
-                // url.intended solo su richieste non-Livewire: su un update
-                // persistent il fullUrl sarebbe l'endpoint update con la sua
-                // query, non la pagina da cui riprendere il lavoro.
+                // url.intended solo su richieste non-Livewire (review
+                // test-automator 03/12/2026, I2): su un update persistent
+                // fullUrl() ricostruisce la pagina dal memo path — la
+                // scrittura sarebbe un duplicato della navigazione piena e
+                // url.intended riflette sempre una navigazione vera.
                 if (! $request->hasHeader('X-Livewire')) {
                     $request->session()->put('url.intended', $request->fullUrl());
                 }

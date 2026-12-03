@@ -74,10 +74,10 @@ function issueToken(User $user): string
 }
 
 /**
- * Stamp di sessione MFA-privilegiata all'istante di login dato: la stessa
- * coppia di chiavi che MagicLinkConfirmation::completeLogin scrive dopo la
- * challenge TOTP superata. Condivisa dai test del tetto di sessione (#158)
- * e di quarantena/step-up (#174).
+ * Le TRE chiavi di sessione MFA-privilegiata all'istante di login dato: la
+ * stessa scrittura di MagicLinkConfirmation::completeLogin dopo la challenge
+ * TOTP superata. Condivisa dai test del tetto di sessione (#158) e di
+ * quarantena/step-up (#174).
  *
  * @return array<string, mixed>
  */
