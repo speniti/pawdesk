@@ -5,7 +5,7 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite",
-    "lint:scripts": "eslint --no-error-on-unmatched-pattern resources/**/*.ts *.config.ts",
+    "lint:scripts": "eslint --no-error-on-unmatched-pattern resources/**/*.js *.config.js *.config.mjs",
     "lint:styles": "stylelint \"resources/**/*.css\" --allow-empty-input"
   },
   "devDependencies": {
@@ -21,8 +21,6 @@
     "stylelint-config-standard": "41.1.0",
     "stylelint-config-tailwindcss": "^1",
     "tailwindcss": "^4",
-    "typescript": "^6",
-    "typescript-eslint": "^8",
     "vite": "^8"
   }
 }

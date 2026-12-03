@@ -2,27 +2,23 @@ import eslint from '@eslint/js';
 import globals from 'globals';
 import prettierConfig from 'eslint-config-prettier';
 import { defineConfig } from 'eslint/config';
-import tslint from 'typescript-eslint';
 
+// La superficie JS è solo configurazione (vite.config.mjs, stylelint.config.js
+// ed eventuali resources/**/*.js): niente stack TypeScript (#173) — la
+// validazione reale di vite.config avviene al primo build/dev, sempre e
+// rumorosamente, senza il costo di typescript + typescript-eslint.
 export default defineConfig([
   { ignores: ['**/vendor/'] },
   {
-    files: ['resources/**/*.ts', '*.config.ts'],
+    files: ['resources/**/*.js', '*.config.js', '*.config.mjs'],
     extends: [
       eslint.configs.recommended,
-      tslint.configs.strictTypeChecked,
-      tslint.configs.stylisticTypeChecked,
       prettierConfig,
       {
         languageOptions: {
           globals: { ...globals.node },
-          parserOptions: {
-            projectService: true,
-            tsconfigRootDir: import.meta.dirname,
-          },
         },
       },
     ],
   },
-  { files: ['*.config.js'], extends: [tslint.configs.disableTypeChecked] },
 ]);
