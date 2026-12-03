@@ -7,6 +7,7 @@ use App\Notifications\MfaResetNotification;
 use App\Services\PendingEmailService;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
@@ -97,16 +98,44 @@ test('mfa reset revokes every session of the user', function () {
         ->and(DB::table('sessions')->where('user_id', $other->getKey())->count())->toBe(1);
 });
 
+test('mfa reset revokes the sessions before clearing the mfa secret', function () {
+    // Pin dell'ordine fail-safe (review laravel-specialist 03/12/2026, m2;
+    // review test-automator 03/12/2026, I6.1): le due operazioni girano
+    // senza transazione e la direzione del fallimento conta — al momento del
+    // save del modello (clear del fattore) le sessioni devono già essere
+    // morte. Invertire revoca e clear farebbe morire questo test.
+    $user = User::factory()->withMfa()->create();
+
+    createSessionRowFor($user, 'sess-1');
+
+    $sessionsAtSaveTime = null;
+
+    Event::listen('eloquent.updating: '.User::class, function () use ($user, &$sessionsAtSaveTime): void {
+        $sessionsAtSaveTime = DB::table('sessions')->where('user_id', $user->getKey())->count();
+    });
+
+    artisan('pawdesk:mfa-reset', ['user' => (string) $user->getKey(), '--force' => true])
+        ->assertSuccessful();
+
+    expect($sessionsAtSaveTime)->toBe(0)
+        ->and(DB::table('sessions')->where('user_id', $user->getKey())->count())->toBe(0);
+});
+
 test('mfa reset without force asks for confirmation and aborts keeping the secret', function () {
     $user = User::factory()->withMfa()->create();
+
+    createSessionRowFor($user, 'sess-attiva');
 
     artisan('pawdesk:mfa-reset', ['user' => $user->email])
         ->expectsConfirmation('Azzerare la MFA di '.$user->email.'? La verifica umana (fuori dalla mailbox) è già stata completata?', 'no')
         ->expectsOutputToContain('Operazione annullata')
         ->assertSuccessful();
 
-    // L'annullamento non deve toccare nulla: secret intatto, nessuna notifica.
-    expect($user->fresh()->app_authentication_secret)->not->toBeNull();
+    // L'annullamento non deve toccare nulla: secret intatto, nessuna notifica
+    // e le sessioni restano vive (review test-automator 03/12/2026, I6.2 —
+    // una revoca spostata prima del confirm verrebbe colta qui).
+    expect($user->fresh()->app_authentication_secret)->not->toBeNull()
+        ->and(DB::table('sessions')->where('id', 'sess-attiva')->exists())->toBeTrue();
 
     Notification::assertNothingSent();
 });

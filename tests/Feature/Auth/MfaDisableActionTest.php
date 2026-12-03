@@ -44,6 +44,11 @@ test('mfa can be disabled with the current code', function () {
 test('disabling is rejected with an invalid code', function () {
     mfaCodesFor($this->admin);
 
+    // Righe di sessione reali (review test-automator 03/12/2026, m3): un
+    // disable RESPINTO non deve revocare nulla.
+    createSessionRowFor($this->admin, 'sess-rimane-1');
+    createSessionRowFor($this->admin, 'sess-rimane-2');
+
     $component = Livewire::test(Profile::class)->instance();
 
     assert($component instanceof Profile);
@@ -65,7 +70,8 @@ test('disabling is rejected with an invalid code', function () {
         ->and($thrown?->errors())->toHaveKey('mountedActions.0.data.code')
         ->and($thrown?->errors()['mountedActions.0.data.code'] ?? [])->toContain('Il codice non è valido. Riprova.');
 
-    expect($this->admin->fresh()->app_authentication_secret)->not->toBeNull();
+    expect($this->admin->fresh()->app_authentication_secret)->not->toBeNull()
+        ->and(DB::table('sessions')->where('user_id', $this->admin->getKey())->count())->toBe(2);
 });
 
 test('mfa can be disabled with a recovery code', function () {

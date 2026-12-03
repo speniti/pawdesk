@@ -12,6 +12,7 @@ use App\Notifications\EmailChangeConfirmationNotification;
 use App\Notifications\EmailChangeNoticeNotification;
 use App\Services\PendingEmailService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -284,6 +285,33 @@ describe('link consumption', function () {
         User::factory()->create(['email' => 'contesa@example.com']);
 
         Livewire::test(EmailChangeConfirmation::class, ['token' => (string) str($links->confirmUrl)->after('/auth/email-change/')])
+            ->call('confirm')
+            ->assertRedirect()
+            ->assertNotified("Non è stato possibile applicare il cambio dell'email.");
+
+        expect($this->user->refresh()->email)->toBe('vecchio@example.com')
+            ->and(DB::table('sessions')->where('user_id', $this->user->getKey())->count())->toBe(2);
+    });
+
+    test('a uniqueness race during save leaves every session untouched', function () {
+        // Il pre-check exists() precede il save: questo test colpisce il
+        // catch di UniqueConstraintViolationException (review test-automator
+        // 03/12/2026, I5) — l'indirizzo viene occupato TRA il check e la
+        // write, non prima. Spostare la revoca prima del save farebbe
+        // morire questo test.
+        $links = app(PendingEmailService::class)->issueChange($this->user, 'contesa@example.com');
+        $token = (string) str($links->confirmUrl)->after('/auth/email-change/');
+
+        createSessionRowFor($this->user, 'sess-1');
+        createSessionRowFor($this->user, 'sess-2');
+
+        Event::listen('eloquent.updating: '.User::class, function (): void {
+            // Sopraggiunge DOPO il pre-check exists() e PRIMA della write:
+            // il save dell'utente prende una violazione di unique reale.
+            User::factory()->create(['email' => 'contesa@example.com']);
+        });
+
+        Livewire::test(EmailChangeConfirmation::class, ['token' => $token])
             ->call('confirm')
             ->assertRedirect()
             ->assertNotified("Non è stato possibile applicare il cambio dell'email.");

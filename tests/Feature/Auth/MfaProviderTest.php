@@ -14,6 +14,19 @@ use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
 
+function pawDeskMfaProvider(): PawDeskAppAuthentication
+{
+    // Recupero per instanceof e non per la chiave 'app' dell'array
+    // (review test-automator 03/12/2026, m2): robusto a cambi dell'id
+    // interno del provider vendor e a pannelli con più provider.
+    $provider = collect(Filament::getMultiFactorAuthenticationProviders())
+        ->first(fn (MultiFactorAuthenticationProvider $candidate): bool => $candidate instanceof PawDeskAppAuthentication);
+
+    assert($provider instanceof PawDeskAppAuthentication);
+
+    return $provider;
+}
+
 test('the panel uses the pawdesk app authentication provider', function () {
     $tenant = Tenant::factory()->create();
     $user = User::factory()->admin()->forTenant($tenant)->create();
@@ -21,9 +34,7 @@ test('the panel uses the pawdesk app authentication provider', function () {
     actingAs($user);
     bootFilamentPanel($tenant);
 
-    $provider = Filament::getMultiFactorAuthenticationProviders()['app'] ?? null;
-
-    assert($provider instanceof PawDeskAppAuthentication);
+    $provider = pawDeskMfaProvider();
 
     expect($provider)->toBeInstanceOf(PawDeskAppAuthentication::class) // @phpstan-ignore pest.expectation.redundant (guard runtime voluto: assert() copre solo il narrowing statico, #76)
         ->and($provider->isRecoverable())->toBeTrue()
@@ -42,12 +53,7 @@ test('the totp verification window is tightened to one timestep', function () {
     actingAs($user);
     bootFilamentPanel($tenant);
 
-    $provider = collect(Filament::getMultiFactorAuthenticationProviders())
-        ->first(fn (MultiFactorAuthenticationProvider $candidate): bool => $candidate instanceof PawDeskAppAuthentication);
-
-    assert($provider instanceof PawDeskAppAuthentication);
-
-    expect($provider->getCodeWindow())->toBe(1);
+    expect(pawDeskMfaProvider()->getCodeWindow())->toBe(1);
 });
 
 test('the profile page renders with the mfa management section', function () {

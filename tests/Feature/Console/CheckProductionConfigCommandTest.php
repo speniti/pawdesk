@@ -142,6 +142,7 @@ test('fails when the session driver cannot revoke sessions in production', funct
     'file' => ['file'],
     'redis' => ['redis'],
     'cookie' => ['cookie'],
+    'empty string' => [''],
     'unset (null)' => [null],
 ]);
 
