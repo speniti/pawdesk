@@ -40,6 +40,13 @@ class CheckProductionConfigCommand extends Command
             $this->warn('SESSION_ENCRYPT is not enabled in production: session payloads are stored in plaintext at rest (including database backups). Set SESSION_ENCRYPT=true to enable encryption.');
         }
 
+        $sessionLifetime = config('session.lifetime');
+
+        if (! is_int($sessionLifetime) || $sessionLifetime <= 0 || $sessionLifetime > 1440) {
+            $this->error('SESSION_LIFETIME is out of bounds in production (expected 1..1440 minutes). Set SESSION_LIFETIME=1440 and redeploy.');
+            $failed = true;
+        }
+
         return $failed ? self::FAILURE : self::SUCCESS;
     }
 }

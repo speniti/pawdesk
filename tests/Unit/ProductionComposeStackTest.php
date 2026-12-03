@@ -33,7 +33,8 @@ test('the production compose stack forces production env on every service', func
             ->APP_ENV->toBe('production', "service {$name}")
             ->APP_DEBUG->toBe('0', "service {$name}")
             ->SESSION_SECURE_COOKIE->toBe('true', "service {$name}")
-            ->SESSION_ENCRYPT->toBe('true', "service {$name}");
+            ->SESSION_ENCRYPT->toBe('true', "service {$name}")
+            ->SESSION_LIFETIME->toBe('1440', "service {$name}");
     }
 });
 
@@ -50,5 +51,16 @@ test('every production service wires the production config guard', function () {
             ->toContain('app:check-production-config')
             // exec mantiene i segnali sul processo artisan (shutdown grazioso).
             ->toContain('exec php artisan');
+    }
+});
+
+test('the docker compose stack pins SESSION_LIFETIME to the 24h idle window', function () {
+    // Criterio di accettazione #158: finestra di inattività 24h in prod. La
+    // sliding window di Laravel non è verificabile con SESSION_DRIVER=array
+    // nei feature test (lifetime non applicato, gc no-op): il pin qui è la
+    // copertura diretta del criterio (review test-automator 03/12/2026, I5).
+    foreach (productionComposeServices() as $name => $service) {
+        expect($service['environment'])
+            ->SESSION_LIFETIME->toBe('1440', "service {$name}");
     }
 });

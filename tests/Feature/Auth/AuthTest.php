@@ -67,9 +67,13 @@ test('login is rate limited after five attempts', function () {
 });
 
 test('logout destroys session', function () {
+    // La route logout è esente dal tetto di EnforceSessionLifetime: nessuno
+    // stamp di auth_started_at serve (review test-automator 03/12/2026, M1).
     actingAs(User::factory()->admin()->create());
 
-    post('/logout')->assertRedirect('/login');
+    post('/logout')
+        ->assertRedirect('/login')
+        ->assertSessionMissing('danger');
 
     assertGuest();
 });

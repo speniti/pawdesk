@@ -103,6 +103,8 @@ class Login extends BaseLogin
 
     public function mount(): void
     {
+        // Primo setup (nessun Admin): redirect alla registrazione. Deve
+        // precedere il keep del flash, che è inutile in quel ramo.
         if (RegisterFirstAdmin::canView()) {
             redirect(filament()->getRegistrationUrl());
 
@@ -110,5 +112,16 @@ class Login extends BaseLogin
         }
 
         parent::mount();
+
+        // Un update AJAX Livewire (POST /livewire-*/update) che incappa nella
+        // scadenza di sessione riceve il 302 verso /login e il fetch() del
+        // client lo segue IN BACKGROUND (header X-Livewire: 1): quel GET
+        // consumerebbe il flash 'danger' prima della navigazione visibile
+        // window.location.href — utente su /login senza alcun messaggio
+        // (#158). Le navigazioni reali del browser NON portano X-Livewire,
+        // quindi il keep non interferisce con il consumo normale del flash.
+        if (request()->hasHeader('X-Livewire')) {
+            session()->keep(['danger']);
+        }
     }
 }
