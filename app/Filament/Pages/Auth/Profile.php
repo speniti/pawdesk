@@ -30,6 +30,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -154,6 +155,22 @@ class Profile extends EditProfile
     }
 
     /**
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        // L'identità non passa MAI dal save del form: il campo è già
+        // dehydrated(false), questo unset è la difesa in profondità lato save
+        // se l'email venisse mai reintrodotta nello stato da un refactor o
+        // plugin — il handleRecordUpdate del vendor fa fill($data) e
+        // la scriverebbe direttamente (review security-engineer
+        // 03/12/2026, #159 m2).
+        unset($data['email']);
+
+        return parent::handleRecordUpdate($record, $data);
+    }
+
+    /**
      * La action richiede lo step-up TOTP SOLO con MFA attiva: senza MFA non
      * c'è alcun secondo fattore da richiedere e il flusso resta un click
      * (la verifica di possesso della nuova casella arriva comunque dal link
@@ -199,6 +216,13 @@ class Profile extends EditProfile
                 ->label('Nuovo indirizzo email')
                 ->email()
                 ->required()
+                // Stesse discipline del campo email vendor: oltre 255 caratteri
+                // la colonna users.email tronca/rifiuta al momento del save e
+                // la pagina pubblica di conferma prenderebbe un 500; '<>' non
+                // devono raggiungere routing e header mail
+                // (review security-engineer 03/12/2026, #159 m3).
+                ->maxLength(255)
+                ->notRegex('/[<>]/')
                 ->validationAttribute('nuovo indirizzo email')
                 ->autocomplete('email')
                 // Le stesse semantiche del vecchio flusso via form (#159):

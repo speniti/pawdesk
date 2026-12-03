@@ -23,6 +23,7 @@ services:
       APP_DEBUG: "0"
       SESSION_SECURE_COOKIE: "true"
       SESSION_ENCRYPT: "true"
+      SESSION_DRIVER: "database"
       SESSION_LIFETIME: "1440"
       PHP_OPCACHE_ENABLE: "1"
       # Il server può ignorare depends_on (modalità Stack di Dokploy): all'avvio
@@ -59,6 +60,7 @@ services:
       APP_DEBUG: "0"
       SESSION_SECURE_COOKIE: "true"
       SESSION_ENCRYPT: "true"
+      SESSION_DRIVER: "database"
       SESSION_LIFETIME: "1440"
       PHP_OPCACHE_ENABLE: "1"
       DB_DATABASE: /var/www/html/storage/app/private/database.sqlite
@@ -87,6 +89,7 @@ services:
       APP_DEBUG: "0"
       SESSION_SECURE_COOKIE: "true"
       SESSION_ENCRYPT: "true"
+      SESSION_DRIVER: "database"
       SESSION_LIFETIME: "1440"
       PHP_OPCACHE_ENABLE: "1"
       DB_DATABASE: /var/www/html/storage/app/private/database.sqlite

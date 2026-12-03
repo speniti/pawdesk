@@ -29,6 +29,25 @@ test('the panel uses the pawdesk app authentication provider', function () {
         ->and($provider->getBrandName())->toBe('PawDesk');
 });
 
+test('the totp verification window is tightened to one timestep', function () {
+    // Pin anti-drift della review security-engineer (03/12/2026, #159 M1):
+    // la finestra vendor ±8 accetta 17 timestep validi e lascia ~31% di
+    // margine di brute force a una sessione MFA rubata (5 tentativi/min,
+    // tetto assoluto 72h). ±1 = 3 timestep, tolleranza di clock ±30s,
+    // margine ~6%: la stessa istanza copre challenge di login e action MFA.
+    $tenant = Tenant::factory()->create();
+    $user = User::factory()->admin()->forTenant($tenant)->create();
+
+    actingAs($user);
+    bootFilamentPanel($tenant);
+
+    $provider = Filament::getMultiFactorAuthenticationProviders()['app'] ?? null;
+
+    assert($provider instanceof PawDeskAppAuthentication);
+
+    expect($provider->getCodeWindow())->toBe(1);
+});
+
 test('the profile page renders with the mfa management section', function () {
     $tenant = Tenant::factory()->create();
     $user = User::factory()->admin()->forTenant($tenant)->create();

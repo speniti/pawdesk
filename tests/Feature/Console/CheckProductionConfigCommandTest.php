@@ -8,6 +8,7 @@ test('fails when debug mode is enabled in production', function () {
         'app.debug' => true,
         'session.secure' => true,
         'session.encrypt' => true,
+        'session.driver' => 'database',
         'session.lifetime' => 1440,
     ]);
 
@@ -16,7 +17,8 @@ test('fails when debug mode is enabled in production', function () {
         ->expectsOutputToContain('APP_DEBUG')
         ->doesntExpectOutputToContain('SESSION_SECURE_COOKIE')
         ->doesntExpectOutputToContain('SESSION_ENCRYPT')
-        ->doesntExpectOutputToContain('SESSION_LIFETIME');
+        ->doesntExpectOutputToContain('SESSION_LIFETIME')
+        ->doesntExpectOutputToContain('SESSION_DRIVER');
 });
 
 test('fails when session secure cookie is not strictly true in production', function (mixed $value) {
@@ -25,6 +27,7 @@ test('fails when session secure cookie is not strictly true in production', func
         'app.debug' => false,
         'session.secure' => $value,
         'session.encrypt' => true,
+        'session.driver' => 'database',
         'session.lifetime' => 1440,
     ]);
 
@@ -33,7 +36,8 @@ test('fails when session secure cookie is not strictly true in production', func
         ->expectsOutputToContain('SESSION_SECURE_COOKIE')
         ->doesntExpectOutputToContain('APP_DEBUG')
         ->doesntExpectOutputToContain('SESSION_ENCRYPT')
-        ->doesntExpectOutputToContain('SESSION_LIFETIME');
+        ->doesntExpectOutputToContain('SESSION_LIFETIME')
+        ->doesntExpectOutputToContain('SESSION_DRIVER');
 })->with([
     'unset (null)' => [null],
     'disabled (false)' => [false],
@@ -49,6 +53,7 @@ test('warns without failing when session encryption is not strictly true in prod
         'app.debug' => false,
         'session.secure' => true,
         'session.encrypt' => $value,
+        'session.driver' => 'database',
         'session.lifetime' => 1440,
     ]);
 
@@ -57,7 +62,8 @@ test('warns without failing when session encryption is not strictly true in prod
         ->expectsOutputToContain('SESSION_ENCRYPT')
         ->doesntExpectOutputToContain('APP_DEBUG')
         ->doesntExpectOutputToContain('SESSION_SECURE_COOKIE')
-        ->doesntExpectOutputToContain('SESSION_LIFETIME');
+        ->doesntExpectOutputToContain('SESSION_LIFETIME')
+        ->doesntExpectOutputToContain('SESSION_DRIVER');
 })->with([
     'unset (null)' => [null],
     'disabled (false)' => [false],
@@ -73,6 +79,7 @@ test('passes when session lifetime is at the valid boundaries in production', fu
         'app.debug' => false,
         'session.secure' => true,
         'session.encrypt' => true,
+        'session.driver' => 'database',
         'session.lifetime' => $value,
     ]);
 
@@ -90,6 +97,7 @@ test('fails when session lifetime is out of bounds in production', function (mix
         'app.debug' => false,
         'session.secure' => true,
         'session.encrypt' => true,
+        'session.driver' => 'database',
         'session.lifetime' => $value,
     ]);
 
@@ -98,7 +106,8 @@ test('fails when session lifetime is out of bounds in production', function (mix
         ->expectsOutputToContain('SESSION_LIFETIME')
         ->doesntExpectOutputToContain('APP_DEBUG')
         ->doesntExpectOutputToContain('SESSION_SECURE_COOKIE')
-        ->doesntExpectOutputToContain('SESSION_ENCRYPT');
+        ->doesntExpectOutputToContain('SESSION_ENCRYPT')
+        ->doesntExpectOutputToContain('SESSION_DRIVER');
 })->with([
     'unset (null)' => [null],
     'zero' => [0],
@@ -108,12 +117,41 @@ test('fails when session lifetime is out of bounds in production', function (mix
     '30 days (43200)' => [43200],
 ]);
 
+test('fails when the session driver cannot revoke sessions in production', function (mixed $value) {
+    // La revoca di sessioni (#159) — cambio email confermato, disattivazione
+    // MFA, reset — opera con SQL diretto sulla tabella sessions: con un
+    // driver diverso cancellerebbe righe senza revocare nulla.
+    $this->app->instance('env', 'production');
+    config([
+        'app.debug' => false,
+        'session.secure' => true,
+        'session.encrypt' => true,
+        'session.driver' => $value,
+        'session.lifetime' => 1440,
+    ]);
+
+    $this->artisan('app:check-production-config')
+        ->assertFailed()
+        ->expectsOutputToContain('SESSION_DRIVER')
+        ->doesntExpectOutputToContain('APP_DEBUG')
+        ->doesntExpectOutputToContain('SESSION_SECURE_COOKIE')
+        ->doesntExpectOutputToContain('SESSION_ENCRYPT')
+        ->doesntExpectOutputToContain('SESSION_LIFETIME');
+})->with([
+    'array (default test)' => ['array'],
+    'file' => ['file'],
+    'redis' => ['redis'],
+    'cookie' => ['cookie'],
+    'unset (null)' => [null],
+]);
+
 test('reports all production configuration problems in a single run', function () {
     $this->app->instance('env', 'production');
     config([
         'app.debug' => true,
         'session.secure' => false,
         'session.encrypt' => false,
+        'session.driver' => 'redis',
         'session.lifetime' => 43200,
     ]);
 
@@ -122,7 +160,8 @@ test('reports all production configuration problems in a single run', function (
         ->expectsOutputToContain('APP_DEBUG')
         ->expectsOutputToContain('SESSION_SECURE_COOKIE')
         ->expectsOutputToContain('SESSION_ENCRYPT')
-        ->expectsOutputToContain('SESSION_LIFETIME');
+        ->expectsOutputToContain('SESSION_LIFETIME')
+        ->expectsOutputToContain('SESSION_DRIVER');
 });
 
 test('passes cleanly when production config is hardened', function () {
@@ -131,6 +170,7 @@ test('passes cleanly when production config is hardened', function () {
         'app.debug' => false,
         'session.secure' => true,
         'session.encrypt' => true,
+        'session.driver' => 'database',
         'session.lifetime' => 1440,
     ]);
 
@@ -145,6 +185,7 @@ test('skips production checks outside production', function () {
         'app.debug' => true,
         'session.secure' => false,
         'session.encrypt' => false,
+        'session.driver' => 'array',
         'session.lifetime' => 0,
     ]);
 

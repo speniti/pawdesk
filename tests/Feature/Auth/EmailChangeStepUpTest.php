@@ -176,3 +176,30 @@ test('a verified code cannot be replayed for a second request', function () {
         ->and($thrown?->errors())->toHaveKey('mountedActions.0.data.code')
         ->and(app(PendingEmailService::class)->pendingEmailFor($this->user))->toBe('primo@example.com');
 });
+
+test('a malformed new address is rejected before any verification', function (string $malformed) {
+    // Discipline del campo email vendor riprese sul newEmail (review
+    // security-engineer 03/12/2026, #159 m3): oltre 255 caratteri la colonna
+    // users.email rifiuterebbe al save con un 500 sulla pagina pubblica di
+    // conferma; '<>' non devono raggiungere routing e header mail.
+    $component = mountedEmailChangeComponent();
+
+    setMountedActionData($component, ['newEmail' => $malformed]);
+
+    $thrown = null;
+
+    try {
+        $component->callMountedAction();
+    } catch (ValidationException $exception) {
+        $thrown = $exception;
+    }
+
+    expect($thrown)->toBeInstanceOf(ValidationException::class)
+        ->and($thrown?->errors())->toHaveKey('mountedActions.0.data.newEmail')
+        ->and(app(PendingEmailService::class)->pendingEmailFor($this->user))->toBeNull();
+
+    Notification::assertNothingSent();
+})->with([
+    'over 255 characters' => [str_repeat('a', 250).'@example-overflow.com'],
+    'angle brackets' => ['nuovo@example.com<>'],
+]);

@@ -42,7 +42,17 @@ class PawDeskProvider extends PanelProvider
             ->registration(RegisterFirstAdmin::class)
             ->profile(Profile::class)
             ->multiFactorAuthentication(
-                PawDeskAppAuthentication::make()->recoverable()->brandName('PawDesk'),
+                // codeWindow(1): la finestra vendor ±8 accetta 17 timestep
+                // validi — con il limiter a 5 tentativi/minuto, una sessione
+                // MFA rubata (tetto assoluto 72h, #158) lascia un margine di
+                // brute force ~31% sullo step-up. ±1 (3 timestep, tolleranza
+                // di clock ±30s) scende a ~6% e copre challenge di login e
+                // action MFA, che condividono questa istanza
+                // (review security-engineer 03/12/2026, #159 M1).
+                PawDeskAppAuthentication::make()
+                    ->recoverable()
+                    ->brandName('PawDesk')
+                    ->codeWindow(1),
                 isRequired: false,
             )
             ->colors([
