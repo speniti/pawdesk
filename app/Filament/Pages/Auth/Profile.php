@@ -8,10 +8,14 @@ use App\Models\User;
 use App\Notifications\EmailChangeConfirmationNotification;
 use App\Notifications\EmailChangeNoticeNotification;
 use App\Services\PendingEmailService;
+use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\Contracts\HasActions;
+use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
 use Filament\Auth\Pages\EditProfile;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\OneTimeCodeInput;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Schemas\Components\Callout;
@@ -19,6 +23,9 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -27,15 +34,22 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use LogicException;
+use SensitiveParameter;
 
 /**
  * In a passwordless app the email IS the account identity, so an email
  * change is never applied directly anywhere: the Users resource accepts an
- * email only at creation, and this form just queues a confirmation magic
- * link to the new address (plus a notice to the current one). The change
- * is applied by PendingEmailService only when the link is confirmed.
+ * email only at creation, and the dedicated "Cambia email" action (#159)
+ * just queues a confirmation magic link to the new address (plus a notice
+ * to the current one). With MFA active the request requires a step-up TOTP
+ * or recovery code: a stolen cookie alone cannot move the account identity.
+ * The change is applied by PendingEmailService only when the link is
+ * confirmed.
  */
 class Profile extends EditProfile
 {
@@ -44,8 +58,6 @@ class Profile extends EditProfile
     // usa lo spazio senza allungare i campi form fino ai margini delle
     // pagine del pannello (7xl) (#76).
     protected Width|string|null $maxContentWidth = Width::FourExtraLarge;
-
-    private bool $emailChangeRequested = false;
 
     /**
      * OVERRIDE DOCUMENTATO del content() vendor (#[Unexposed]): il metodo
@@ -97,7 +109,14 @@ class Profile extends EditProfile
                 ...$this->pendingEmailChangeCallout(),
                 $this->getNameFormComponent(),
                 $emailFormComponent
-                    ->belowContent('Il cambio richiede la conferma tramite link inviato al nuovo indirizzo.'),
+                    // Sola lettura (#159): disabled è solo client-side, quindi
+                    // dehydrated(false) esclude l'email anche dallo stato
+                    // server-side — una request Livewire contraffatta non può
+                    // scrivere l'identità via save. Il cambio passa solo dalla
+                    // action dedicata (eventuale step-up TOTP inclusa).
+                    ->disabled()
+                    ->dehydrated(false)
+                    ->belowContent($this->getEmailChangeAction()),
             ]);
     }
 
@@ -126,18 +145,6 @@ class Profile extends EditProfile
             ->url(filament()->getUrl());
     }
 
-    protected function getSavedNotification(): ?FilamentNotification
-    {
-        if ($this->emailChangeRequested) {
-            return FilamentNotification::make()
-                ->success()
-                ->title('Link di conferma inviato')
-                ->body('Abbiamo inviato un link di conferma al nuovo indirizzo. Il cambio verrà applicato solo dopo la conferma.');
-        }
-
-        return parent::getSavedNotification();
-    }
-
     // Il "Salva" di EditProfile è testo nudo per design del vendor (nessun
     // alias FilamentIcon esiste per questo bottone): qui l'icona esplicita
     // allinea il pulsante alla UI delle azioni MFA del profilo (#76).
@@ -152,26 +159,202 @@ class Profile extends EditProfile
      */
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        if ($record instanceof User && array_key_exists('email', $data)) {
-            $requestedEmail = mb_trim((string) $data['email']);
+        // L'identità non passa MAI dal save del form: il campo è già
+        // dehydrated(false), questo unset è la difesa in profondità lato save
+        // se l'email venisse mai reintrodotta nello stato da un refactor o
+        // plugin — il handleRecordUpdate del vendor fa fill($data) e
+        // la scriverebbe direttamente (review security-engineer
+        // 03/12/2026, #159 m2).
+        unset($data['email']);
 
-            // A case-variant of the current address is the same mailbox:
-            // treat it as a normal save, not a verification cycle.
-            if (Str::lower($requestedEmail) !== Str::lower(mb_trim((string) $record->getAttributeValue('email')))) {
-                $this->requestEmailChange($record, $requestedEmail);
-            }
+        return parent::handleRecordUpdate($record, $data);
+    }
 
-            // The identity never changes here: only the confirmed magic
-            // link applies an email change.
-            unset($data['email']);
+    /**
+     * La action richiede lo step-up TOTP SOLO con MFA attiva: senza MFA non
+     * c'è alcun secondo fattore da richiedere e il flusso resta un click
+     * (la verifica di possesso della nuova casella arriva comunque dal link
+     * di conferma).
+     */
+    private function getEmailChangeAction(): Action
+    {
+        $user = $this->getUser();
 
-            // The form keeps showing the current address: nothing changed yet.
-            $this->data['email'] = $record->getAttributeValue('email');
+        if (! $user instanceof User) {
+            return Action::make('changeEmail')->hidden();
         }
 
-        $record->update($data);
+        $provider = collect(Filament::getMultiFactorAuthenticationProviders())
+            ->first(fn (MultiFactorAuthenticationProvider $candidate): bool => $candidate instanceof AppAuthentication);
 
-        return $record;
+        $mfaRequired = $provider !== null && $provider->isEnabled($user);
+
+        $rateLimitAuthenticationAttempt = static function (string $codeStatePath): void {
+            $rateLimitingKey = 'pawdesk:auth:email_change:rate_limit:'.Filament::getUserScopedAuthIdentifier();
+
+            if (RateLimiter::tooManyAttempts($rateLimitingKey, maxAttempts: 5)) {
+                throw ValidationException::withMessages([
+                    $codeStatePath => 'Troppi tentativi. Riprova più tardi.',
+                ]);
+            }
+
+            RateLimiter::hit($rateLimitingKey);
+        };
+
+        $getCodeStatePath = static function (Schema $schema): string {
+            $code = $schema->getComponent('code');
+
+            if (! $code instanceof OneTimeCodeInput) {
+                throw new LogicException('The code input could not be found in the email change schema.');
+            }
+
+            return $code->getStatePath() ?? throw new LogicException('The code input state path could not be found in the email change schema.');
+        };
+
+        $schema = [
+            TextInput::make('newEmail')
+                ->label('Nuovo indirizzo email')
+                ->email()
+                ->required()
+                // Stesse discipline del campo email vendor: oltre 255 caratteri
+                // la colonna users.email tronca/rifiuta al momento del save e
+                // la pagina pubblica di conferma prenderebbe un 500; '<>' non
+                // devono raggiungere routing e header mail
+                // (review security-engineer 03/12/2026, #159 m3).
+                ->maxLength(255)
+                ->notRegex('/[<>]/')
+                ->validationAttribute('nuovo indirizzo email')
+                ->autocomplete('email')
+                // Le stesse semantiche del vecchio flusso via form (#159):
+                // trim esplicito, una variante di maiuscole della casella
+                // attuale è lo STESSO mailbox (rifiutato subito, non un ciclo
+                // di verifica) e l'indirizzo deve essere libero su tutto il
+                // pannello — la corsa con un'altra registrazione resta
+                // coperta da applyChange, qui è solo la prima linea.
+                ->rule(function () use ($user): Closure {
+                    return function (string $attribute, mixed $value, Closure $fail) use ($user): void {
+                        $requested = mb_trim((string) $value);
+
+                        if ($requested === '') {
+                            return; // required copre il vuoto.
+                        }
+
+                        if (Str::lower($requested) === Str::lower(mb_trim((string) $user->email))) {
+                            $fail('Questo è già il tuo indirizzo email attuale.');
+
+                            return;
+                        }
+
+                        if (User::query()->where('email', $requested)->whereKeyNot($user->getKey())->exists()) {
+                            $fail('Questo indirizzo email è già in uso.');
+                        }
+                    };
+                }),
+        ];
+
+        $action = Action::make('changeEmail')
+            ->label('Cambia email')
+            ->color('primary')
+            ->icon(Heroicon::OutlinedEnvelope)
+            // Bottone: la action sostituisce il vecchio "scrivi + salva" come
+            // unico modo per muovere l'identità — peso visuale da CTA (#76).
+            ->button()
+            ->modalWidth(Width::Medium)
+            ->modalHeading('Cambia email')
+            ->modalDescription('Il cambio richiede la conferma tramite link inviato al nuovo indirizzo.')
+            ->schema($schema)
+            // Secondo canale del limiter, come nelle action MFA: anche il
+            // submit senza codice (o le richieste ripetute dell'email) passa
+            // dal tetto di 5 (#159).
+            ->rateLimit(5)
+            ->modalSubmitAction(fn (Action $submitAction) => $submitAction
+                ->label('Invia il link di conferma')
+                ->icon(Heroicon::OutlinedPaperAirplane))
+            ->action(function (array $data) use ($user): void {
+                $this->requestEmailChange($user, mb_trim((string) ($data['newEmail'] ?? '')));
+            });
+
+        if (! $mfaRequired || ! $provider instanceof AppAuthentication) {
+            return $action;
+        }
+
+        $isRecoverable = $provider->isRecoverable();
+
+        // Lo step-up replica la disciplina della action di disattivazione
+        // MFA (#76): codice corrente con anti-replay sul secret salvato,
+        // codice di recupero come prova alternativa, rate limit per utente
+        // PRIMA della validazione del form (5 tentativi) (#159).
+        $schema[] = OneTimeCodeInput::make('code')
+            ->label('Codice corrente')
+            ->belowContent(fn (Get $get): Action => Action::make('useRecoveryCode')
+                ->label('Usa un codice di recupero')
+                ->link()
+                ->action(fn (Set $set) => $set('useRecoveryCode', true))
+                ->visible(fn (): bool => $isRecoverable && (! $get('useRecoveryCode'))))
+            ->validationAttribute('codice corrente')
+            ->required(fn (Get $get): bool => (! $isRecoverable) || (! $get('useRecoveryCode')) || blank($get('recoveryCode')))
+            // Coppia vendor (getChallengeFormComponents, parity della review
+            // laravel-specialist 03/12/2026, #159 m1): nel percorso recovery il
+            // campo TOTP è escluso da dehydration E dalla validazione — un
+            // futuro state cast che converte null in '' non farebbe fallire il
+            // recupero con "Il codice non è valido".
+            ->dehydrated(fn (Get $get): bool => (! $isRecoverable) || (! $get('useRecoveryCode')) || blank($get('recoveryCode')))
+            ->validatedWhenNotDehydrated(false)
+            ->rule(function () use ($provider, $user): Closure {
+                return function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail) use ($provider, $user): void {
+                    // Secret esplicito dallo stato salvato dell'utente e
+                    // anti-replay sempre: nessun secret volatile (#76).
+                    if (is_string($value) && $provider->verifyCode($value, $provider->getSecret($user), shouldPreventCodeReuse: true)) {
+                        return;
+                    }
+
+                    $fail('Il codice non è valido. Riprova.');
+                };
+            });
+
+        $schema[] = TextInput::make('recoveryCode')
+            ->label('Codice di recupero')
+            ->validationAttribute('codice di recupero')
+            ->password()
+            ->revealable(Filament::arePasswordsRevealable())
+            ->autocomplete('one-time-code')
+            // Validate the normalized value without making the input natively required when a one-time code is used.
+            ->rule('required', fn (Get $get): bool => blank($get('code')))
+            ->rule(function () use ($provider, $user): Closure {
+                return function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail) use ($provider, $user): void {
+                    if (blank($value)) {
+                        return;
+                    }
+
+                    if (is_string($value) && $provider->verifyRecoveryCode($value, $user)) {
+                        return;
+                    }
+
+                    $fail('Codice di recupero non valido.');
+                };
+            })
+            ->visible(fn (Get $get): bool => $isRecoverable && $get('useRecoveryCode'))
+            ->live(onBlur: true);
+
+        $action->schema($schema);
+
+        $action->beforeFormValidated(function (HasActions&HasSchemas $livewire) use ($getCodeStatePath, $rateLimitAuthenticationAttempt): void {
+            $mountedActionSchemaName = $livewire->getMountedActionSchemaName();
+
+            if ($mountedActionSchemaName === null) {
+                throw new LogicException('The mounted email change schema could not be found.');
+            }
+
+            $mountedActionSchema = $livewire->getSchema($mountedActionSchemaName);
+
+            if ($mountedActionSchema === null) {
+                throw new LogicException('The mounted email change schema could not be found.');
+            }
+
+            $rateLimitAuthenticationAttempt($getCodeStatePath($mountedActionSchema));
+        });
+
+        return $action;
     }
 
     private function getMultiFactorSection(): ?Section
@@ -247,6 +430,10 @@ class Profile extends EditProfile
             $user->notify(new EmailChangeNoticeNotification($newEmail, $links->cancelUrl));
         });
 
-        $this->emailChangeRequested = true;
+        FilamentNotification::make()
+            ->success()
+            ->title('Link di conferma inviato')
+            ->body('Abbiamo inviato un link di conferma al nuovo indirizzo. Il cambio verrà applicato solo dopo la conferma.')
+            ->send();
     }
 }

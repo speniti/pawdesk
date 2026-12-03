@@ -47,6 +47,14 @@ class CheckProductionConfigCommand extends Command
             $failed = true;
         }
 
+        // La revoca di sessioni (#159) — cambio email confermato, disattivazione
+        // MFA, reset — opera con SQL diretto sulla tabella sessions: con un
+        // driver diverso cancellerebbe righe senza revocare nulla.
+        if (config('session.driver') !== 'database') {
+            $this->error('SESSION_DRIVER must be database in production: session revocation (email change, MFA disable/reset) works via SQL on the sessions table. Set SESSION_DRIVER=database and redeploy.');
+            $failed = true;
+        }
+
         return $failed ? self::FAILURE : self::SUCCESS;
     }
 }

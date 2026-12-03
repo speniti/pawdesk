@@ -6,6 +6,7 @@ use App\Filament\Pages\Auth\Profile;
 use App\Models\Tenant;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -43,6 +44,11 @@ test('mfa can be disabled with the current code', function () {
 test('disabling is rejected with an invalid code', function () {
     mfaCodesFor($this->admin);
 
+    // Righe di sessione reali (review test-automator 03/12/2026, m3): un
+    // disable RESPINTO non deve revocare nulla.
+    createSessionRowFor($this->admin, 'sess-rimane-1');
+    createSessionRowFor($this->admin, 'sess-rimane-2');
+
     $component = Livewire::test(Profile::class)->instance();
 
     assert($component instanceof Profile);
@@ -64,7 +70,8 @@ test('disabling is rejected with an invalid code', function () {
         ->and($thrown?->errors())->toHaveKey('mountedActions.0.data.code')
         ->and($thrown?->errors()['mountedActions.0.data.code'] ?? [])->toContain('Il codice non è valido. Riprova.');
 
-    expect($this->admin->fresh()->app_authentication_secret)->not->toBeNull();
+    expect($this->admin->fresh()->app_authentication_secret)->not->toBeNull()
+        ->and(DB::table('sessions')->where('user_id', $this->admin->getKey())->count())->toBe(2);
 });
 
 test('mfa can be disabled with a recovery code', function () {
@@ -85,6 +92,39 @@ test('mfa can be disabled with a recovery code', function () {
 
     expect($fresh->app_authentication_secret)->toBeNull()
         ->and($fresh->app_authentication_recovery_codes)->toBeNull();
+});
+
+test('disabling mfa revokes every other session of the user', function () {
+    // Chi disattiva ha appena dimostrato il possesso del fattore: la sua
+    // sessione corrente sopravvive, tutte le altre muoiono — un cookie
+    // rubato non resta attivo su un account che ha appena perso la
+    // protezione forte (#159).
+    ['provider' => $provider] = mfaCodesFor($this->admin);
+    $code = $provider->getCurrentCode($this->admin);
+
+    $otherUser = User::factory()->forTenant($this->tenant)->create();
+
+    $currentSessionId = createSessionRowFor($this->admin, session()->getId());
+    createSessionRowFor($this->admin, 'sess-altro-dispositivo');
+    createSessionRowFor($otherUser, 'sess-altro-utente');
+
+    $component = Livewire::test(Profile::class)->instance();
+
+    assert($component instanceof Profile);
+
+    mfaMountDisableAction($component);
+    mfaSetDisableCode($component, $code);
+
+    $component->callMountedAction();
+
+    $fresh = $this->admin->fresh();
+
+    assert($fresh instanceof User);
+
+    expect($fresh->app_authentication_secret)->toBeNull()
+        ->and(DB::table('sessions')->where('id', $currentSessionId)->exists())->toBeTrue()
+        ->and(DB::table('sessions')->where('id', 'sess-altro-dispositivo')->exists())->toBeFalse()
+        ->and(DB::table('sessions')->where('id', 'sess-altro-utente')->exists())->toBeTrue();
 });
 
 test('code attempts are rate limited after five failures', function () {

@@ -34,6 +34,10 @@ test('the production compose stack forces production env on every service', func
             ->APP_DEBUG->toBe('0', "service {$name}")
             ->SESSION_SECURE_COOKIE->toBe('true', "service {$name}")
             ->SESSION_ENCRYPT->toBe('true', "service {$name}")
+            // Il driver database è prerequisito della revoca di sessioni #159:
+            // con qualunque altro driver l'SQL di SessionRevocation sarebbe un
+            // no-op silenzioso.
+            ->SESSION_DRIVER->toBe('database', "service {$name}")
             ->SESSION_LIFETIME->toBe('1440', "service {$name}");
     }
 });

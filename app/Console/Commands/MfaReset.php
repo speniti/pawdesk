@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Models\User;
 use App\Notifications\MfaResetNotification;
 use App\Services\PendingEmailService;
+use App\Support\SessionRevocation;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -43,6 +44,15 @@ class MfaReset extends Command
 
             return self::SUCCESS;
         }
+
+        // Revoca PRIMA del clear del fattore: le due operazioni girano senza
+        // transazione (sessions può stare su una connection dedicata) e la
+        // direzione del fallimento conta (#159, review laravel-specialist
+        // 03/12/2026 m2) — un crash qui dopo la revoca lascia un account
+        // protetto da MFA con sessioni morte (negazione di servizio), mentre
+        // l'ordine inverso rimuoverebbe il fattore lasciando vivi i cookie
+        // potenzialmente rubati (breach).
+        SessionRevocation::revokeAllFor($user);
 
         $user->forceFill([
             'app_authentication_secret' => null,

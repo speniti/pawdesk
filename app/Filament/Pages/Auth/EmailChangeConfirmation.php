@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Notifications\EmailChangeAppliedNotification;
 use App\Services\PendingEmailChange;
 use App\Services\PendingEmailService;
+use App\Support\SessionRevocation;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
@@ -127,6 +128,14 @@ class EmailChangeConfirmation extends SimplePage
             // Fail closed on the uniqueness race.
             return false;
         }
+
+        // L'identità è cambiata: TUTTE le sessioni dell'utente muoiono, senza
+        // eccezione per quella corrente. Il link arriva alla NUOVA mailbox,
+        // quindi chi conferma con una sessione attiva può essere l'attaccante
+        // col cookie rubato — "tieni la sessione corrente" terrebbe in vita
+        // proprio lui (#159). Il proprietario legittimo è comunque in rotta
+        // verso il login: si riloggina col nuovo indirizzo appena dimostrato.
+        SessionRevocation::revokeAllFor($user);
 
         // Last-chance signal to the old mailbox: the change went through.
         MailNotification::route('mail', $previousEmail)

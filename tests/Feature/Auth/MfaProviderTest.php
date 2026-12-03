@@ -7,11 +7,25 @@ use App\Filament\Pages\Auth\Profile;
 use App\Models\Tenant;
 use App\Models\User;
 use Filament\Actions\Action;
+use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
 use Filament\Facades\Filament;
 use Filament\Schemas\Schema;
 use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
+
+function pawDeskMfaProvider(): PawDeskAppAuthentication
+{
+    // Recupero per instanceof e non per la chiave 'app' dell'array
+    // (review test-automator 03/12/2026, m2): robusto a cambi dell'id
+    // interno del provider vendor e a pannelli con più provider.
+    $provider = collect(Filament::getMultiFactorAuthenticationProviders())
+        ->first(fn (MultiFactorAuthenticationProvider $candidate): bool => $candidate instanceof PawDeskAppAuthentication);
+
+    assert($provider instanceof PawDeskAppAuthentication);
+
+    return $provider;
+}
 
 test('the panel uses the pawdesk app authentication provider', function () {
     $tenant = Tenant::factory()->create();
@@ -20,13 +34,26 @@ test('the panel uses the pawdesk app authentication provider', function () {
     actingAs($user);
     bootFilamentPanel($tenant);
 
-    $provider = Filament::getMultiFactorAuthenticationProviders()['app'] ?? null;
-
-    assert($provider instanceof PawDeskAppAuthentication);
+    $provider = pawDeskMfaProvider();
 
     expect($provider)->toBeInstanceOf(PawDeskAppAuthentication::class) // @phpstan-ignore pest.expectation.redundant (guard runtime voluto: assert() copre solo il narrowing statico, #76)
         ->and($provider->isRecoverable())->toBeTrue()
         ->and($provider->getBrandName())->toBe('PawDesk');
+});
+
+test('the totp verification window is tightened to one timestep', function () {
+    // Pin anti-drift della review security-engineer (03/12/2026, #159 M1):
+    // la finestra vendor ±8 accetta 17 timestep validi e lascia ~31% di
+    // margine di brute force a una sessione MFA rubata (5 tentativi/min,
+    // tetto assoluto 72h). ±1 = 3 timestep, tolleranza di clock ±30s,
+    // margine ~6%: la stessa istanza copre challenge di login e action MFA.
+    $tenant = Tenant::factory()->create();
+    $user = User::factory()->admin()->forTenant($tenant)->create();
+
+    actingAs($user);
+    bootFilamentPanel($tenant);
+
+    expect(pawDeskMfaProvider()->getCodeWindow())->toBe(1);
 });
 
 test('the profile page renders with the mfa management section', function () {
