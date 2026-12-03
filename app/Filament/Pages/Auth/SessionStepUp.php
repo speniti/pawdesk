@@ -91,10 +91,16 @@ class SessionStepUp extends SimplePage
         );
 
         $digitField = function (int $index) use ($user): TextInput {
+            // maxLength(1) su OGNI cifra (review security-engineer 03/12/2026,
+            // m1): un client autenticato potrebbe sincronizzare stringhe
+            // arbitrarie nei digits 1-5 via update Livewire — nessun impatto
+            // auth (il codice assemblato deve comunque coincidere col TOTP),
+            // ma la regola server-side è indurimento gratis.
             $digit = TextInput::make("digits.{$index}")
                 ->validationAttribute('codice di verifica')
                 ->hiddenLabel()
                 ->autofocus($index === 0)
+                ->maxLength(1)
                 ->extraInputAttributes([
                     'id' => 'otp-digit-'.$index,
                     'data-index' => (string) $index,
@@ -138,8 +144,7 @@ class SessionStepUp extends SimplePage
 
                             $fail('Il codice non è valido. Riprova.');
                         };
-                    })
-                    ->maxLength(1);
+                    });
             }
 
             return $digit;
@@ -229,7 +234,17 @@ class SessionStepUp extends SimplePage
 
         $user = $this->stepUpUser();
 
-        assert($user instanceof User);
+        // Fail-closed (review security-engineer 03/12/2026, m2): un utente
+        // HasAppAuthentication non-User con hash coincidente supererebbe
+        // guardQuarantine ma monterebbe un form VUOTO — validate() passerebbe
+        // trivialmente e il rinnovo avverrebbe senza codice. Irraggiungibile
+        // oggi (unico guard App\Models\User), ma il ramo non deve restare
+        // fail-open se un domani il guard cambia.
+        if ($user === null) {
+            $this->hardExpireToLogin();
+
+            return;
+        }
 
         // Rate limiter del pattern #159, per utente, prima della validazione:
         // all'esaurimento hard-expire IMMEDIATO — la quarantena non attende
@@ -252,7 +267,10 @@ class SessionStepUp extends SimplePage
             return;
         }
 
-        RateLimiter::hit($rateLimitKey);
+        // Decay esplicito 60s (review security-engineer 03/12/2026, I3): il
+        // default è lo stesso valore, ma un attacker paziente (~1 tentativo
+        // ogni 61s) NON deve dipendere da un default upstream.
+        RateLimiter::hit($rateLimitKey, 60);
 
         try {
             $formSchema->validate();
