@@ -23,6 +23,7 @@ services:
       APP_DEBUG: "0"
       SESSION_SECURE_COOKIE: "true"
       SESSION_ENCRYPT: "true"
+      SESSION_LIFETIME: "1440"
       PHP_OPCACHE_ENABLE: "1"
       # Il server può ignorare depends_on (modalità Stack di Dokploy): all'avvio
       # l'immagine esegue storage:link + migrate --force + optimize da sola.
@@ -34,11 +35,12 @@ services:
       - .env
     restart: unless-stopped
     healthcheck:
-      # Guardia rilevativa (#73, #157): il container viene marcato unhealthy se
-      # la configurazione di produzione non è sicura (APP_DEBUG attivo o
-      # SESSION_SECURE_COOKIE non true). Traefik instrada per label a prescindere
-      # dalla health, quindi su app è diagnostica; per worker e scheduler la
-      # stessa guardia è bloccante (il processo esce prima di partire).
+      # Guardia rilevativa (#73, #157, #158): il container viene marcato
+      # unhealthy se la configurazione di produzione non è sicura (APP_DEBUG
+      # attivo, SESSION_SECURE_COOKIE non true o SESSION_LIFETIME fuori dal
+      # range 1..1440). Traefik instrada per label a prescindere dalla
+      # health, quindi su app è diagnostica; per worker e scheduler la stessa
+      # guardia è bloccante (il processo esce prima di partire).
       test: ["CMD-SHELL", "php artisan app:check-production-config && curl -fsS http://localhost:8080/up"]
       interval: 30s
       timeout: 5s
@@ -57,6 +59,7 @@ services:
       APP_DEBUG: "0"
       SESSION_SECURE_COOKIE: "true"
       SESSION_ENCRYPT: "true"
+      SESSION_LIFETIME: "1440"
       PHP_OPCACHE_ENABLE: "1"
       DB_DATABASE: /var/www/html/storage/app/private/database.sqlite
     # Compose splitte il command con shlex (niente shell): `sh -c` serve per
@@ -84,6 +87,7 @@ services:
       APP_DEBUG: "0"
       SESSION_SECURE_COOKIE: "true"
       SESSION_ENCRYPT: "true"
+      SESSION_LIFETIME: "1440"
       PHP_OPCACHE_ENABLE: "1"
       DB_DATABASE: /var/www/html/storage/app/private/database.sqlite
     command: sh -c 'php artisan app:check-production-config && exec php artisan schedule:work'

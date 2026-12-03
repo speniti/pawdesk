@@ -14,6 +14,7 @@ use App\Filament\Pages\Auth\RegisterFirstAdmin;
 use App\Filament\Pages\PublicArea\PrivacyPolicy;
 use App\Filament\Pages\Tenancy\EditTenantSettings;
 use App\Filament\Pages\Tenancy\RegisterTenant;
+use App\Http\Middleware\EnforceSessionLifetime;
 use App\Models\Tenant;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -80,6 +81,9 @@ class PawDeskProvider extends PanelProvider
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
             ])
-            ->authMiddleware([Authenticate::class]);
+            ->authMiddleware([
+                Authenticate::class,
+                EnforceSessionLifetime::class,
+            ], isPersistent: true);
     }
 }

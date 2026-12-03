@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Auth;
 
 use App\Filament\Auth\MultiFactor\PawDeskAppAuthentication;
+use App\Http\Middleware\EnforceSessionLifetime;
 use App\Models\User;
 use App\Services\MagicLinkService;
 use Closure;
@@ -240,7 +241,7 @@ class MagicLinkConfirmation extends SimplePage
             return;
         }
 
-        $this->completeLogin($user);
+        $this->completeLogin($user, mfaVerified: false);
     }
 
     public function content(Schema $schema): Schema
@@ -398,10 +399,10 @@ class MagicLinkConfirmation extends SimplePage
             throw $exception;
         }
 
-        $this->completeLogin($user);
+        $this->completeLogin($user, mfaVerified: true);
     }
 
-    protected function completeLogin(User $user): void
+    protected function completeLogin(User $user, bool $mfaVerified = false): void
     {
         $consumed = app(MagicLinkService::class)->consume($this->token);
 
@@ -417,8 +418,20 @@ class MagicLinkConfirmation extends SimplePage
 
         $this->resetChallenge();
 
+        // Secret letto dal modello FRESH consumato dal token, non dal $user
+        // pre-consume: l'hash in sessione deve legare il privilegio 72h al
+        // secret corrente del DB (review laravel-specialist 02/12/2026).
+        $mfaSecret = $mfaVerified ? $consumed->getAppAuthenticationSecret() : null;
+
         Filament::auth()->login($user);
         session()->regenerate();
+        session()->put([
+            EnforceSessionLifetime::STARTED_AT_KEY => now()->timestamp,
+            EnforceSessionLifetime::MFA_VERIFIED_KEY => $mfaVerified,
+            EnforceSessionLifetime::MFA_SECRET_HASH_KEY => is_string($mfaSecret) && $mfaSecret !== ''
+                ? hash('sha256', $mfaSecret)
+                : null,
+        ]);
 
         /** @var RedirectResponse $response */
         $response = app(LoginResponse::class)->toResponse(request());
