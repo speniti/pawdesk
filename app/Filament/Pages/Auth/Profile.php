@@ -116,7 +116,15 @@ class Profile extends EditProfile
                     // action dedicata (eventuale step-up TOTP inclusa).
                     ->disabled()
                     ->dehydrated(false)
-                    ->belowContent($this->getEmailChangeAction()),
+                    // La CTA vive DENTRO il campo (suffixAction del vendor,
+                    // #178): cliccabile su campo disabled (le affix actions
+                    // sono filtrate solo da isVisible, mai da isDisabled —
+                    // Field.php:627-630) e integrata nel flusso del form,
+                    // al posto del blocco belowContent che la staccava
+                    // visivamente. Le suffix actions entrano in cacheActions
+                    // (HasActions.php:122-127): il mount della modal resta
+                    // identico.
+                    ->suffixAction($this->getEmailChangeAction()),
             ]);
     }
 

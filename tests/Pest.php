@@ -180,15 +180,21 @@ function mfaSetRegenerateCode(Profile $component, string $code): void
 }
 
 /**
- * Monta la action "Cambia email" del profilo (#159): vive nel belowContent
- * del campo email, che sta nello schema FORM della pagina. La risoluzione
- * parte da lì, non da 'content': l'EmbeddedSchema del form renderizza lo
- * schema per riferimento (HasEmbeddedView) senza esporlo come child schema,
- * quindi la traversata del content schema non raggiunge mai i campi.
+ * Monta la action "Cambia email" del profilo (#159): dal #178 è una
+ * suffixAction del CAMPO email (HasAffixes), non più un belowContent.
+ * Le affix actions si risolvono col contesto 'form.email': la traversa
+ * HasComponents::getAction chiama $component->getAction() SOLO quando la
+ * nestedContainerKey corrisponde alla chiave del campo — le suffix actions
+ * non sono child components della traversa come lo era il belowContent.
+ * Parte comunque da 'form' (e non da 'content'): l'EmbeddedSchema del form
+ * renderizza lo schema per riferimento (HasEmbeddedView) senza esporlo come
+ * child schema, quindi la traversata del content schema non raggiunge mai
+ * i campi. Nel browser il bottone renderizzato porta il contesto corretto
+ * dal vendor: solo l'helper in-memory ha bisogno della chiave esplicita.
  */
 function mountEmailChangeAction(Profile $component): void
 {
-    $component->mountAction('changeEmail', [], ['schemaComponent' => 'form']);
+    $component->mountAction('changeEmail', [], ['schemaComponent' => 'form.email']);
 }
 
 /**

@@ -72,6 +72,30 @@ test('the profile page renders the email change button', function () {
     Livewire::test(Profile::class)->assertSee('Cambia email');
 });
 
+test('the email change action is a suffix action of the email field', function () {
+    // #178: la CTA vive DENTRO il campo (suffixAction del vendor — cliccabile
+    // su campo disabled, HasAffixes), non come blocco belowContent che la
+    // staccava visivamente dal campo. Un revert a belowContent svuota le
+    // affix actions e fa morire questo test.
+    $component = Livewire::test(Profile::class)->instance();
+
+    assert($component instanceof Profile);
+
+    $schema = $component->getSchema('form');
+
+    assert($schema instanceof \Filament\Schemas\Schema);
+
+    $emailField = $schema->getComponent('email');
+
+    assert($emailField instanceof \Filament\Forms\Components\TextInput);
+
+    $suffixNames = collect($emailField->getSuffixActions())
+        ->map(fn (\Filament\Actions\Action $action): string => $action->getName())
+        ->all();
+
+    expect($suffixNames)->toContain('changeEmail');
+});
+
 test('without mfa the change proceeds with only the new address', function () {
     $component = mountedEmailChangeComponent();
 
