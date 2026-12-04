@@ -213,9 +213,14 @@ class Profile extends EditProfile
             ->modalHeading('Disconnetti gli altri dispositivi')
             ->modalDescription(fn (): string => sprintf(
                 'Verranno disconnesse %d sessioni. Questa sessione non viene toccata.',
-                max(self::otherSessionsCount($user), 0),
+                self::otherSessionsCount($user),
             ))
-            ->action(function () use ($user): void {
+            ->action(function (): void {
+                // Risoluzione DENTRO il closure (review laravel-specialist
+                // #161 s4): lo schema è ricostruito per request, ma un unico
+                // stile con la revoca singola evita due seminative.
+                $user = Filament::auth()->user();
+
                 if (! $user instanceof User) {
                     return;
                 }

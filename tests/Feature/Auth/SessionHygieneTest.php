@@ -268,3 +268,30 @@ test('the current device row has no revoke action while the other rows do', func
         ->and($revokeAction->getArguments())->toBe(['session' => SessionRevocation::surrogateFor('sess-mia-2')])
         ->and(json_encode($revokeAction->getArguments()))->not->toContain('sess-mia-2');
 });
+
+test('the kill-switch with no other sessions still signals detection with the zero-case wording', function () {
+    // Con solo la sessione corrente il kill-switch non disconnette nulla, MA
+    // la mail parte comunque: è il segnale di detection se l'uso non era
+    // dell'utente (review laravel-specialist #161 m1). Il testo però non
+    // deve dire "0 sessioni sono state disconnesse".
+    $notification = new SessionsRevokedNotification(0, 'MozillaTest/1.0');
+
+    $mail = $notification->toMail($this->user);
+
+    $texts = implode("\n", $mail->introLines);
+
+    expect($texts)->toContain("Nessun'altra sessione era attiva")
+        ->not->toContain('0 sessioni sono state disconnesse');
+});
+
+test('the zero-session kill-switch on the page sends the detection notice', function () {
+    // Solo la sessione corrente: nessuna riga da disconnettere, notifica comunque.
+    $component = profileComponent();
+
+    $component->mountAction('disconnectOtherDevices', [], ['schemaComponent' => 'content']);
+    $component->callMountedAction();
+
+    Notification::assertSentTo($this->user, SessionsRevokedNotification::class, function (SessionsRevokedNotification $notification): bool {
+        return $notification->count === 0;
+    });
+});

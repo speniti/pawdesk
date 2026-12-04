@@ -14,6 +14,15 @@ use Filament\Schemas\Schema;
 
 class TenantSettingsForm
 {
+    /**
+     * I campi credenziali con semantica "blank = mantieni l'attuale" (#161):
+     * la lista unica guida il fill (mai idratate nello stato Livewire) e il
+     * ripristino nel save — duplicarla significherebbe rischiare il wipe
+     * silenzioso di una chiave al prossimo save (review laravel-specialist
+     * #161 m2).
+     */
+    public const array CREDENTIAL_KEYS_KEPT_WHEN_BLANK = ['mailgun_api_key', 'vonage_api_key', 'vonage_api_secret'];
+
     public static function configure(Schema $schema): Schema
     {
         return $schema
