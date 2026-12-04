@@ -267,7 +267,7 @@ class Profile extends EditProfile
 
         $action->schema([
             ...$schema,
-            ...StepUpSchema::make($provider, $challengeUser)['components'],
+            ...StepUpSchema::make($provider, $challengeUser),
         ]);
 
         // Il builder usa il campo code del medesimo schema montato: la chiave

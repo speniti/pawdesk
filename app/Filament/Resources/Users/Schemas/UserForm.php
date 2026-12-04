@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\StepUpSchema;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Model;
@@ -71,7 +72,7 @@ class UserForm
     }
 
     /**
-     * @return list<\Filament\Schemas\Components\Component>
+     * @return list<Component>
      */
     private static function stepUpComponents(): array
     {
@@ -101,6 +102,6 @@ class UserForm
                     || ! $record instanceof User
                     || $record->role !== UserRole::Admin;
             },
-        )['components'];
+        );
     }
 }

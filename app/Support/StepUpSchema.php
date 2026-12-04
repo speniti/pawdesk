@@ -45,6 +45,14 @@ use SensitiveParameter;
 final class StepUpSchema
 {
     /**
+     * Il tetto condiviso dai DUE canali limiter: la soglia del canale
+     * per-utente (rateLimitHook, pre-validazione) e il cap del canale
+     * vendor (rateLimitCap, per submit) devono restare sincronizzati
+     * (review laravel-specialist #160 s1, precedent MagicLinkRateLimit).
+     */
+    private const int MAX_ATTEMPTS = 5;
+
+    /**
      * Il provider AppAuthentication del pannello con MFA ATTIVA per l'utente
      * operante, o null quando non c'è nessun secondo fattore richiedibile
      * (nessuna enrollment o provider assente): in quel caso la challenge
@@ -78,7 +86,7 @@ final class StepUpSchema
      *                                                    condizione esterna di montaggio (default: sempre — profilo
      *                                                    #159); la visibilità del campo di recupero è la congiunzione
      *                                                    di questa e del percorso recovery interno.
-     * @return array{components: list<Component>}
+     * @return list<Component>
      */
     public static function make(AppAuthentication $provider, User $user, bool|Closure $visible = true): array
     {
@@ -145,18 +153,18 @@ final class StepUpSchema
             ->visible(fn (Get $get, ?Model $record): bool => $outerVisible($get, $record) && $isRecoverable && (bool) $get('useRecoveryCode'))
             ->live(onBlur: true);
 
-        return ['components' => [$codeInput, $recoveryCodeInput]];
+        return [$codeInput, $recoveryCodeInput];
     }
 
     /**
-     * Il secondo canale per `->rateLimit()` dell'action ospite: 5 tentativi
-     * SOLO quando la challenge è montata (per ruoli Staff il canale resta
-     * chiuso), chiave per azione+sessione gestita dal vendor.
+     * Il secondo canale per `->rateLimit()` dell'action ospite: MAX_ATTEMPTS
+     * tentativi SOLO quando la challenge è montata (per ruoli Staff il
+     * canale resta chiuso), chiave per azione+sessione gestita dal vendor.
      */
     public static function rateLimitCap(): Closure
     {
         return static function (HasActions&HasSchemas $livewire): ?int {
-            return self::resolveMountedCodeInput($livewire)->isHidden() ? null : 5;
+            return self::resolveMountedCodeInput($livewire)->isHidden() ? null : self::MAX_ATTEMPTS;
         };
     }
 
@@ -179,7 +187,7 @@ final class StepUpSchema
 
             $rateLimitKey = $keyPrefix.Filament::getUserScopedAuthIdentifier();
 
-            if (RateLimiter::tooManyAttempts($rateLimitKey, maxAttempts: 5)) {
+            if (RateLimiter::tooManyAttempts($rateLimitKey, maxAttempts: self::MAX_ATTEMPTS)) {
                 throw ValidationException::withMessages([
                     $codeInput->getStatePath() ?? 'code' => 'Troppi tentativi. Riprova più tardi.',
                 ]);

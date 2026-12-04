@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
-use App\Enums\UserRole;
 use App\Models\Tenant;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Bus\Queueable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +35,8 @@ class AdminDemotedNotification extends Notification
 
     /**
      * Stessa disciplina di AdminGrantedNotification::dispatch: destinatari
-     * nel salone corrente, invio DOPO il commit dell'azione.
+     * nel salone corrente, invio dopo il commit — senza transazioni attive
+     * (il default del pannello) i callback afterCommit girano immediatamente.
      */
     public static function dispatch(User $actor, User $target): void
     {
@@ -46,15 +47,15 @@ class AdminDemotedNotification extends Notification
         }
 
         DB::afterCommit(function () use ($actor, $target, $tenant): void {
-            $recipients = $tenant->users()
-                ->where('role', UserRole::Admin->value)
-                ->whereKeyNot($actor->getKey())
+            // Il ruolo è una colonna globale dell'utente: l'appartenenza al
+            // salone passa dalla pivot.
+            $recipients = User::query()
+                ->adminsExcluding($actor)
+                ->whereHas('tenants', fn (Builder $query) => $query->whereKey($tenant->getKey()))
                 ->get();
 
             foreach ($recipients as $recipient) {
-                if ($recipient instanceof User) {
-                    $recipient->notify(new self($actor, $target, $tenant));
-                }
+                $recipient->notify(new self($actor, $target, $tenant));
             }
         });
     }
