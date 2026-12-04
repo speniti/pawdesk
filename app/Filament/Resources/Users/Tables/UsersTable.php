@@ -8,8 +8,10 @@ use App\Enums\UserRole;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Notifications\AdminGrantedNotification;
 use App\Notifications\MagicLinkNotification;
 use App\Services\MagicLinkService;
+use App\Support\StepUpSchema;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
@@ -63,8 +65,8 @@ class UsersTable
             ])
             ->recordActions([
                 ActionGroup::make([
-                    EditAction::make()
-                        ->modalWidth(Width::Small),
+                    self::configureEditAction(EditAction::make()
+                        ->modalWidth(Width::Small)),
 
                     Action::make('sendAccessLink')
                         ->label('Invia link di accesso')
@@ -137,6 +139,39 @@ class UsersTable
             ->emptyStateHeading('Nessun utente trovato')
             ->emptyStateDescription('Prova a rimuovere i filtri oppure creane uno nuovo.')
             ->emptyStateIcon(UserResource::getNavigationIcon());
+    }
+
+    /**
+     * Step-up TOTP sulla promozione a Admin (#160): stessa disciplina della
+     * creazione (ManageUsers) — con MFA attiva dall'attore il secondo
+     * fattore è richiesto SOLO sulla transizione Staff→Admin (scelta
+     * titolare 04/12/2026): editare un Admin esistente senza cambio ruolo
+     * non è un'escalation e non genera notifica. La notifica parte dalla
+     * transizione reale (wasChanged), dopo il salvataggio.
+     */
+    private static function configureEditAction(EditAction $action): EditAction
+    {
+        $challenge = StepUpSchema::challengeForOperatingUser();
+
+        $action->after(function (User $record): void {
+            if (! ($record->wasChanged('role') && $record->role === UserRole::Admin)) {
+                return;
+            }
+
+            $actor = Filament::auth()->user();
+
+            if ($actor instanceof User) {
+                AdminGrantedNotification::dispatch($actor, $record, promotion: true);
+            }
+        });
+
+        if ($challenge === null) {
+            return $action;
+        }
+
+        return $action
+            ->beforeFormValidated(StepUpSchema::rateLimitHook('pawdesk:auth:admin_grant:rate_limit:'))
+            ->rateLimit(StepUpSchema::rateLimitCap());
     }
 
     private static function isSharedWithOtherTenants(User $record): bool

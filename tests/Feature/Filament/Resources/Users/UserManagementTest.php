@@ -64,6 +64,9 @@ test('editing a user cannot change the email', function () {
 
     // Attack shape: even a crafted edit payload carrying a different email
     // must never reach the record — the field is not dehydrated on edit.
+    // (L'edit promuove a admin: dal #160 la notifica AdminGrantedNotification
+    // è inviata di design agli altri Admin; ciò che resta vietato è che
+    // l'identità si muova — nessun magic link verso la casella contraffatta.)
     Livewire::test(ManageUsers::class)
         ->callTableAction('edit', $targetUser, data: [
             'name' => 'Nome Aggiornato',
@@ -76,7 +79,7 @@ test('editing a user cannot change the email', function () {
         ->email->toBe('originale@example.com')
         ->name->toBe('Nome Aggiornato');
 
-    Notification::assertNothingSent();
+    Notification::assertNotSentTo($targetUser, MagicLinkNotification::class);
 });
 
 test('send access link table action sends a magic link email', function () {
