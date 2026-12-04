@@ -14,6 +14,15 @@ use Filament\Schemas\Schema;
 
 class TenantSettingsForm
 {
+    /**
+     * I campi credenziali con semantica "blank = mantieni l'attuale" (#161):
+     * la lista unica guida il fill (mai idratate nello stato Livewire) e il
+     * ripristino nel save — duplicarla significherebbe rischiare il wipe
+     * silenzioso di una chiave al prossimo save (review laravel-specialist
+     * #161 m2).
+     */
+    public const array CREDENTIAL_KEYS_KEPT_WHEN_BLANK = ['mailgun_api_key', 'vonage_api_key', 'vonage_api_secret'];
+
     public static function configure(Schema $schema): Schema
     {
         return $schema
@@ -115,8 +124,18 @@ class TenantSettingsForm
                         TextInput::make('notification_settings.mailgun_api_key')
                             ->label('API Key')
                             ->password()
-                            ->revealable()
-                            ->maxLength(255),
+                            // Niente lente reveal (#161): il valore in chiaro
+                            // riduce il danno in lettura di una sessione
+                            // rubata. Resta password(): mascherato ma
+                            // submittabile. Il valore ESISTENTE non è mai
+                            // idratato nello stato Livewire (review security
+                            // #161 s1 — la snapshot serializza le proprietà
+                            // pubbliche): il blank non deidra e il save
+                            // ripristina dal DB (EditTenantSettings, pattern
+                            // buffer_minutes #81).
+                            ->dehydrated(fn (mixed $state): bool => filled($state))
+                            ->maxLength(255)
+                            ->helperText('Lascia vuoto per mantenere il valore attuale.'),
 
                         TextInput::make('notification_settings.mailgun_domain')
                             ->label('Dominio')
@@ -185,14 +204,18 @@ class TenantSettingsForm
                         TextInput::make('notification_settings.vonage_api_key')
                             ->label('API Key')
                             ->password()
-                            ->revealable()
-                            ->maxLength(255),
+                            // Niente lente reveal (#161): vedi Mailgun.
+                            ->dehydrated(fn (mixed $state): bool => filled($state))
+                            ->maxLength(255)
+                            ->helperText('Lascia vuoto per mantenere il valore attuale.'),
 
                         TextInput::make('notification_settings.vonage_api_secret')
                             ->label('API Secret')
                             ->password()
-                            ->revealable()
-                            ->maxLength(255),
+                            // Niente lente reveal (#161): vedi Mailgun.
+                            ->dehydrated(fn (mixed $state): bool => filled($state))
+                            ->maxLength(255)
+                            ->helperText('Lascia vuoto per mantenere il valore attuale.'),
 
                         TextInput::make('notification_settings.vonage_sms_sender_id')
                             ->label('Mittente SMS')
