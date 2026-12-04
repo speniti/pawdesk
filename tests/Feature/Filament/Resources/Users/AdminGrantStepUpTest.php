@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Resources\Users\Pages\ManageUsers;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Notifications\AdminDemotedNotification;
 use App\Notifications\AdminGrantedNotification;
 use App\Notifications\MagicLinkNotification;
 use Filament\Facades\Filament;
@@ -204,9 +205,15 @@ test('editing an existing admin without a role change requires no step-up code',
     Notification::assertNotSentTo($targetUser, AdminGrantedNotification::class);
 });
 
-test('demoting an admin to staff requires no step-up code and sends no grant notification', function () {
-    mfaCodesFor($this->admin);
+test('demoting an admin to staff requires no step-up code and notifies the other admins', function () {
+    // La demozione NON è un'escalation: nessun secondo fattore richiesto.
+    // Ma non è nemmeno silenziosa (review security 04/12/2026, #160 s1):
+    // senza notifica un attaccante con la sessione rubata può prima
+    // demuovere tutti gli altri Admin acceccando la detection e poi
+    // creare il proprio Admin senza che nessuno venga avvisato.
+    ['provider' => $provider] = mfaCodesFor($this->admin);
 
+    $otherAdmin = User::factory()->admin()->forTenant($this->tenant)->create();
     $targetUser = User::factory()->admin()->forTenant($this->tenant)->create();
 
     Livewire::test(ManageUsers::class)
@@ -218,7 +225,13 @@ test('demoting an admin to staff requires no step-up code and sends no grant not
 
     expect($targetUser->refresh()->role->value)->toBe('staff');
 
-    Notification::assertNothingSent();
+    Notification::assertNotSentTo($targetUser, AdminGrantedNotification::class);
+    Notification::assertNotSentTo($otherAdmin, AdminGrantedNotification::class);
+    Notification::assertNotSentTo($this->admin, AdminGrantedNotification::class);
+
+    Notification::assertSentTo($otherAdmin, AdminDemotedNotification::class);
+    Notification::assertNotSentTo($this->admin, AdminDemotedNotification::class);
+    Notification::assertNotSentTo($targetUser, AdminDemotedNotification::class);
 });
 
 test('failed step-up attempts on admin creation are rate limited after five failures', function () {

@@ -189,6 +189,17 @@ final class StepUpSchema
         };
     }
 
+    /**
+     * ACCOPPIAMENTO (review security #160 s2): questo resolver presume che
+     * gli hook (rateLimitHook/rateLimitCap) e i componenti di make() vengano
+     * attaccati dalla STESSA chiamata a challengeForOperatingUser() nella
+     * STESSA request — oggi vero per costruzione in ManageUsers, UsersTable
+     * e UserForm. Se un futuro refactor li disallineasse (hook senza
+     * componenti), il LogicException qui rende l'operazione IMPOSSIBILE ma
+     * mai pericolosa: la scelta è deliberatamente fail-loud (500) e non
+     * no-op, perché per una porta di sicurezza la degradazione silenziosa
+     * (challenge saltata senza rompere nulla) sarebbe fail-open.
+     */
     private static function resolveMountedCodeInput(HasActions&HasSchemas $livewire): OneTimeCodeInput
     {
         $mountedActionSchemaName = $livewire->getMountedActionSchemaName();

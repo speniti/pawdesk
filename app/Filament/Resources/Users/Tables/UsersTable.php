@@ -8,6 +8,7 @@ use App\Enums\UserRole;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Notifications\AdminDemotedNotification;
 use App\Notifications\AdminGrantedNotification;
 use App\Notifications\MagicLinkNotification;
 use App\Services\MagicLinkService;
@@ -154,14 +155,23 @@ class UsersTable
         $challenge = StepUpSchema::challengeForOperatingUser();
 
         $action->after(function (User $record): void {
-            if (! ($record->wasChanged('role') && $record->role === UserRole::Admin)) {
+            if (! $record->wasChanged('role')) {
                 return;
             }
 
             $actor = Filament::auth()->user();
 
-            if ($actor instanceof User) {
+            if (! $actor instanceof User) {
+                return;
+            }
+
+            // Le transizioni reali del ruolo sono le due direzioni tracciate:
+            // concessione (Staff→Admin, con step-up quando richiedibile) e
+            // revoca (Admin→Staff, solo detection — review security #160 s1).
+            if ($record->role === UserRole::Admin) {
                 AdminGrantedNotification::dispatch($actor, $record, promotion: true);
+            } elseif ($record->role === UserRole::Staff) {
+                AdminDemotedNotification::dispatch($actor, $record);
             }
         });
 

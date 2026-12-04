@@ -1,0 +1,80 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Notifications;
+
+use App\Enums\UserRole;
+use App\Models\Tenant;
+use App\Models\User;
+use Filament\Facades\Filament;
+use Illuminate\Bus\Queueable;
+use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Detection asincrona della REVOCA del ruolo Admin (#160, review security
+ * 04/12/2026 s1): la demozione Admin→Staff non è un'escalation (nessuno
+ * step-up richiesto) ma non deve essere nemmeno silenziosa — un attaccante
+ * con la sessione Admin rubata può prima demuovere tutti gli altri Admin
+ * acceccando il canale AdminGrantedNotification e poi creare il proprio
+ * Admin senza che nessuno venga avvisato. La notifica va a tutti gli Admin
+ * del salone TRANNE l'attore: il demosso, ora Staff, ne è naturalmente
+ * escluso dalla stessa query.
+ */
+class AdminDemotedNotification extends Notification
+{
+    use Queueable;
+
+    public function __construct(
+        private readonly User $actor,
+        private readonly User $target,
+        private readonly Tenant $tenant,
+    ) {}
+
+    /**
+     * Stessa disciplina di AdminGrantedNotification::dispatch: destinatari
+     * nel salone corrente, invio DOPO il commit dell'azione.
+     */
+    public static function dispatch(User $actor, User $target): void
+    {
+        $tenant = Filament::getTenant();
+
+        if (! $tenant instanceof Tenant) {
+            return;
+        }
+
+        DB::afterCommit(function () use ($actor, $target, $tenant): void {
+            $recipients = $tenant->users()
+                ->where('role', UserRole::Admin->value)
+                ->whereKeyNot($actor->getKey())
+                ->get();
+
+            foreach ($recipients as $recipient) {
+                if ($recipient instanceof User) {
+                    $recipient->notify(new self($actor, $target, $tenant));
+                }
+            }
+        });
+    }
+
+    public function toMail(object $notifiable): MailMessage
+    {
+        $tenantName = $this->tenant->name;
+
+        return (new MailMessage)
+            ->subject("Revoca ruolo Admin nel salone {$tenantName}")
+            ->greeting('Ciao!')
+            ->line("{$this->actor->name} ({$this->actor->email}) ha revocato il ruolo Admin a {$this->target->email} nel salone {$tenantName}.")
+            ->line("L'account {$this->target->email} mantiene l'accesso al salone come Operatore.")
+            ->line('Se NON riconosci questa operazione, avvisa subito gli altri Admin e verifica gli accessi del salone.')
+            ->line('Data e ora: '.now()->format('d/m/Y H:i').'.');
+    }
+
+    /** @return array<int, string> */
+    public function via(object $notifiable): array
+    {
+        return ['mail'];
+    }
+}
