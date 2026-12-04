@@ -21,6 +21,21 @@ use Illuminate\Support\Facades\DB;
 final class SessionRevocation
 {
     /**
+     * Le sessioni attive dell'utente per l'elenco self-service (#161): più
+     * recenti per prime, senza payload.
+     *
+     * @return array<int, object{id: string, user_agent: string|null, last_activity: int}>
+     */
+    public static function activeSessionsFor(Authenticatable $user): array
+    {
+        return self::table()
+            ->where('user_id', $user->getAuthIdentifier())
+            ->orderByDesc('last_activity')
+            ->get(['id', 'user_agent', 'last_activity'])
+            ->all();
+    }
+
+    /**
      * Elimina TUTTE le sessioni dell'utente: per chi ha perso il fattore
      * forte (reset MFA) o ha cambiato identità (cambio email confermato)
      * nessuna sessione attiva è più fidata.
@@ -29,6 +44,26 @@ final class SessionRevocation
     {
         self::table()
             ->where('user_id', $user->getAuthIdentifier())
+            ->delete();
+    }
+
+    /**
+     * Revoca SINGOLA dal kill-switch self-service (#161). Il where su
+     * user_id è la difesa contro un wire:call contraffatto con l'id di
+     * un'altra utenza; la sessione corrente è rifiutata esplicitamente —
+     * la UI non la offre e il logout esiste già altrove.
+     *
+     * @return int righe eliminate (0 = id altrui, assente o corrente).
+     */
+    public static function revokeOneFor(Authenticatable $user, string $sessionId): int
+    {
+        if ($sessionId === session()->getId()) {
+            return 0;
+        }
+
+        return self::table()
+            ->where('user_id', $user->getAuthIdentifier())
+            ->where('id', $sessionId)
             ->delete();
     }
 

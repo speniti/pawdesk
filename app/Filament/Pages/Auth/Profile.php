@@ -7,14 +7,18 @@ namespace App\Filament\Pages\Auth;
 use App\Models\User;
 use App\Notifications\EmailChangeConfirmationNotification;
 use App\Notifications\EmailChangeNoticeNotification;
+use App\Notifications\SessionsRevokedNotification;
 use App\Services\PendingEmailService;
+use App\Support\SessionRevocation;
 use App\Support\StepUpSchema;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
 use Filament\Auth\Pages\EditProfile;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
@@ -26,6 +30,7 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -77,6 +82,7 @@ class Profile extends EditProfile
                     $this->getFormContentComponent(),
                 ]),
             $this->getMultiFactorSection(),
+            $this->getSessionsSection(),
         ]);
     }
 
@@ -167,6 +173,67 @@ class Profile extends EditProfile
         unset($data['email']);
 
         return parent::handleRecordUpdate($record, $data);
+    }
+
+    private static function currentDevice(): string
+    {
+        $userAgent = (string) request()->userAgent();
+
+        return $userAgent !== '' ? mb_substr($userAgent, 0, 120) : 'dispositivo sconosciuto';
+    }
+
+    private static function otherSessionsCount(?User $user): int
+    {
+        if (! $user instanceof User) {
+            return 0;
+        }
+
+        $ids = array_column(SessionRevocation::activeSessionsFor($user), 'id');
+
+        $currentId = session()->getId();
+
+        $hasCurrentRow = $currentId !== '' && in_array($currentId, $ids, true);
+
+        return count($ids) - ($hasCurrentRow ? 1 : 0);
+    }
+
+    /**
+     * Il kill-switch (#161): con MFA attiva richiede il fattore (builder
+     * #160), senza resta una conferma. La sessione corrente è sempre
+     * preservata (revokeOthersFor), le altre muoiono e l'utente riceve la
+     * mail di detection — se non era lui a disconnettere, è il segnale di
+     * una sessione rubata.
+     */
+    private function getDisconnectOtherDevicesAction(?User $user): Action
+    {
+        $action = Action::make('disconnectOtherDevices')
+            ->label('Disconnetti tutti gli altri dispositivi')
+            ->color('danger')
+            ->icon(Heroicon::OutlinedArrowRightStartOnRectangle)
+            ->modalHeading('Disconnetti gli altri dispositivi')
+            ->modalDescription(fn (): string => sprintf(
+                'Verranno disconnesse %d sessioni. Questa sessione non viene toccata.',
+                max(self::otherSessionsCount($user), 0),
+            ))
+            ->action(function () use ($user): void {
+                if (! $user instanceof User) {
+                    return;
+                }
+
+                $count = self::otherSessionsCount($user);
+
+                SessionRevocation::revokeOthersFor($user);
+
+                $user->notify(new SessionsRevokedNotification($count, self::currentDevice()));
+
+                FilamentNotification::make()
+                    ->success()
+                    ->title('Dispositivi disconnessi')
+                    ->body('Le altre sessioni sono state disconnesse.')
+                    ->send();
+            });
+
+        return $this->withStepUp($action, $user);
     }
 
     /**
@@ -304,6 +371,99 @@ class Profile extends EditProfile
                 ->all());
     }
 
+    private function getRevokeSessionAction(): Action
+    {
+        $action = Action::make('revokeSession')
+            ->label('Revoca')
+            ->color('danger')
+            ->icon(Heroicon::OutlinedTrash)
+            ->modalHeading('Revoca sessione')
+            ->modalDescription('La sessione verrà disconnessa dal pannello.')
+            ->modalSubmitActionLabel('Revoca sessione')
+            ->action(function (array $arguments): void {
+                $user = Filament::auth()->user();
+
+                if (! $user instanceof User || ! is_string($arguments['session'] ?? null)) {
+                    return;
+                }
+
+                $deleted = SessionRevocation::revokeOneFor($user, $arguments['session']);
+
+                if ($deleted === 0) {
+                    return;
+                }
+
+                $user->notify(new SessionsRevokedNotification($deleted, self::currentDevice()));
+
+                FilamentNotification::make()
+                    ->success()
+                    ->title('Sessione revocata')
+                    ->body('La sessione è stata disconnessa.')
+                    ->send();
+            });
+
+        return $this->withStepUp($action, Filament::auth()->user());
+    }
+
+    /**
+     * @return list<Component>
+     */
+    private function getSessionRows(?User $user): array
+    {
+        if (! $user instanceof User) {
+            return [];
+        }
+
+        $currentSessionId = session()->getId();
+
+        $sessions = SessionRevocation::activeSessionsFor($user);
+
+        if ($sessions === []) {
+            return [Placeholder::make('Nessuna sessione registrata')->content(new HtmlString('Nessun dispositivo attivo oltre a questo.'))];
+        }
+
+        return array_map(function (object $session) use ($currentSessionId): TextEntry {
+            $isCurrent = $session->id === $currentSessionId;
+
+            $lastActive = Carbon::createFromTimestamp((int) $session->last_activity)->locale('it')->diffForHumans();
+
+            $entry = TextEntry::make('session-'.$session->id)
+                ->state((string) $session->user_agent)
+                ->label($isCurrent ? 'Questo dispositivo' : 'Dispositivo')
+                ->hint($lastActive)
+                ->columnSpanFull();
+
+            return $isCurrent
+                ? $entry
+                : $entry->suffixAction($this->getRevokeSessionAction()->arguments(['session' => $session->id]));
+        }, $sessions);
+    }
+
+    /**
+     * La sezione igiene delle sessioni (#161): elenco dei dispositivi
+     * attivi (user agent + ultimo utilizzo), kill-switch "disconnetti tutti
+     * gli altri" in fondo alla card e revoca singola per riga. La sessione
+     * corrente compare come "Questo dispositivo" senza azione: il logout
+     * esiste già nel menu utente.
+     */
+    private function getSessionsSection(): Section
+    {
+        $user = $this->getUser();
+
+        if (! $user instanceof User) {
+            $user = null;
+        }
+
+        return Section::make()
+            ->label('Dispositivi e sessioni')
+            ->description('Le sessioni attive sul tuo account. Disconnetti quelle che non riconosci.')
+            ->compact()
+            ->divided()
+            ->secondary()
+            ->schema($this->getSessionRows($user))
+            ->footerActions([$this->getDisconnectOtherDevicesAction($user)]);
+    }
+
     /**
      * @return list<Callout>
      */
@@ -355,5 +515,29 @@ class Profile extends EditProfile
             ->title('Link di conferma inviato')
             ->body('Abbiamo inviato un link di conferma al nuovo indirizzo. Il cambio verrà applicato solo dopo la conferma.')
             ->send();
+    }
+
+    /**
+     * Le azioni di igiene condividono la disciplina dello step-up: con MFA
+     * attiva portano la challenge del builder #160 (sempre visibile in
+     * modal) e i due canali limiter sulla chiave comune — è lo stesso
+     * privilegio, chi gestisce una superficie gestisce l'altra.
+     */
+    private function withStepUp(Action $action, ?User $user): Action
+    {
+        $challenge = StepUpSchema::challengeForOperatingUser();
+
+        if ($challenge === null) {
+            return $action;
+        }
+
+        ['provider' => $provider, 'user' => $challengeUser] = $challenge;
+
+        $action->schema(StepUpSchema::make($provider, $challengeUser));
+
+        $action->beforeFormValidated(StepUpSchema::rateLimitHook('pawdesk:auth:session_disconnect:rate_limit:'));
+        $action->rateLimit(StepUpSchema::rateLimitCap());
+
+        return $action;
     }
 }

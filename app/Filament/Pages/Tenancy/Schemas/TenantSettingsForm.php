@@ -115,7 +115,10 @@ class TenantSettingsForm
                         TextInput::make('notification_settings.mailgun_api_key')
                             ->label('API Key')
                             ->password()
-                            ->revealable()
+                            // Niente lente reveal (#161): il valore in chiaro
+                            // riduce il danno in lettura di una sessione
+                            // rubata. Resta password(): mascherato ma
+                            // submittabile.
                             ->maxLength(255),
 
                         TextInput::make('notification_settings.mailgun_domain')
@@ -185,13 +188,13 @@ class TenantSettingsForm
                         TextInput::make('notification_settings.vonage_api_key')
                             ->label('API Key')
                             ->password()
-                            ->revealable()
+                            // Niente lente reveal (#161): vedi Mailgun.
                             ->maxLength(255),
 
                         TextInput::make('notification_settings.vonage_api_secret')
                             ->label('API Secret')
                             ->password()
-                            ->revealable()
+                            // Niente lente reveal (#161): vedi Mailgun.
                             ->maxLength(255),
 
                         TextInput::make('notification_settings.vonage_sms_sender_id')

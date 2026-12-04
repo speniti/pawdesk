@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Pages\Tenancy\EditTenantSettings;
 use App\Models\Tenant;
 use App\Models\User;
+use Filament\Forms\Components\TextInput;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -413,5 +414,38 @@ describe('saving fiscal settings', function () {
             ])
             ->call('save')
             ->assertHasFormErrors(['settings.inps_fixed_amount']);
+    });
+});
+
+describe('api keys masking (#161)', function () {
+    // Le credenziali restano MASCHERATE: la lente revealable mostra il
+    // valore in chiaro a chiunque abbia la sessione aperta — ridurre il
+    // danno in lettura di una sessione Admin rubata è lo scopo (#161,
+    // analisi security-engineer 02/12/2026). Il campo resta password(),
+    // quindi il valore continua a essere submittabile.
+    test('the mailgun and vonage credentials are not revealable', function () {
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        $component = Livewire::test(EditTenantSettings::class)->instance();
+
+        assert($component instanceof EditTenantSettings);
+
+        $schema = $component->getSchema('form');
+
+        $mailgunApiKey = $schema->getComponent('notification_settings.mailgun_api_key');
+
+        assert($mailgunApiKey instanceof TextInput);
+
+        $vonageApiKey = $schema->getComponent('notification_settings.vonage_api_key');
+
+        assert($vonageApiKey instanceof TextInput);
+
+        $vonageApiSecret = $schema->getComponent('notification_settings.vonage_api_secret');
+
+        assert($vonageApiSecret instanceof TextInput);
+
+        expect($mailgunApiKey->isPasswordRevealable())->toBeFalse()
+            ->and($vonageApiKey->isPasswordRevealable())->toBeFalse()
+            ->and($vonageApiSecret->isPasswordRevealable())->toBeFalse();
     });
 });

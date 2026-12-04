@@ -224,3 +224,18 @@ function mfaSetRegenerateRecoveryData(Profile $component, string $recoveryCode):
     $mountedActions[0]['data']['recoveryCode'] = $recoveryCode;
     $component->mountedActions = $mountedActions;
 }
+
+/**
+ * Monta la revoca singola di una sessione (#161): è una suffixAction della
+ * riga TextEntry del dispositivo (stesso idioma del cambio email, #178) —
+ * le affix actions si risolvono SOLO col contesto della chiave del campo
+ * ospite ('content.session-<id>'), mai per traversa per nome dal root:
+ * HasComponents::getAction chiama $component->getAction() solo quando la
+ * nestedContainerKey corrisponde alla chiave del campo. Nel browser il
+ * bottone renderizzato porta il contesto corretto dal vendor: solo
+ * l'helper in-memory ha bisogno della chiave esplicita.
+ */
+function mountRevokeSessionAction(Profile $component, string $sessionId): void
+{
+    $component->mountAction('revokeSession', ['session' => $sessionId], ['schemaComponent' => 'content.session-'.$sessionId]);
+}
