@@ -264,9 +264,13 @@ class Profile extends EditProfile
             ->label('Cambia email')
             ->color('primary')
             ->icon(Heroicon::OutlinedEnvelope)
-            // Bottone: la action sostituisce il vecchio "scrivi + salva" come
-            // unico modo per muovere l'identità — peso visuale da CTA (#76).
-            ->button()
+            // Link (richiesta titolare 04/12/2026, #178): azione secondaria
+            // agganciata a un campo — l'idioma del vendor per i link su campo
+            // è ->link() (cf. "Usa un codice di recupero" in
+            // AppAuthentication). Senza URL il tag resta <button> con lo
+            // stesso wire:click della view bottone: cambia solo il peso
+            // visuale (link.css: text-sm, niente padding).
+            ->link()
             ->modalWidth(Width::Medium)
             ->modalHeading('Cambia email')
             ->modalDescription('Il cambio richiede la conferma tramite link inviato al nuovo indirizzo.')
