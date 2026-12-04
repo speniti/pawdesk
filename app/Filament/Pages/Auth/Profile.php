@@ -91,9 +91,9 @@ class Profile extends EditProfile
 
     public function form(Schema $schema): Schema
     {
-        // La regola sta dove si agisce: sotto il campo email (Field
-        // belowContent, verificato in vendor Field.php). Il vendor tipa il
-        // ritorno come Component: il campo reale è un TextInput
+        // La regola sta dove si agisce: sul campo email (suffixAction,
+        // HasAffixes — Field.php:627-630). Il vendor tipa il ritorno come
+        // Component: il campo reale è un TextInput
         // (EditProfile::getEmailFormComponent), assert per il narrowing
         // richiesto da phpstan (#76).
         $emailFormComponent = $this->getEmailFormComponent();
