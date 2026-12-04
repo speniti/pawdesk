@@ -7,9 +7,11 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Notifications\SessionsRevokedNotification;
 use App\Support\SessionRevocation;
+use Filament\Facades\Filament;
 use Filament\Infolists\Components\TextEntry;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
@@ -176,7 +178,7 @@ test('without mfa a single revoke proceeds with the confirmation only', function
     Notification::assertSentTo($this->user, SessionsRevokedNotification::class);
 });
 
-test('a forged session id belonging to another user deletes nothing', function () {
+test('a forged action mount on a row belonging to another user never resolves', function () {
     $other = User::factory()->create();
 
     createSessionRowFor($other, 'sess-altrui');
@@ -191,11 +193,34 @@ test('a forged session id belonging to another user deletes nothing', function (
     Notification::assertNothingSent();
 });
 
+test('a forged surrogate argument never resolves another user session server-side', function () {
+    // Il mount fallisce per un contesto riga inesistente (test precedente),
+    // ma un wire:call contraffatto può portare un contesto VALIDO (riga
+    // propria renderizzata) con l'argomento surrogato di un'ALTRA utenza:
+    // la risoluzione server-side deve matchare il surrogato SOLO contro le
+    // sessioni dell'utente operante (phpdoc di revokeOneByHashFor).
+    $other = User::factory()->create();
+
+    createSessionRowFor($other, 'sess-altrui');
+    createSessionRowFor($this->user, 'sess-mia');
+
+    $component = profileComponent();
+
+    $component->mountAction('revokeSession', ['session' => SessionRevocation::surrogateFor('sess-altrui')], ['schemaComponent' => 'content.session-'.SessionRevocation::surrogateFor('sess-mia')]);
+    $component->callMountedAction();
+
+    expect(DB::table('sessions')->where('id', 'sess-altrui')->exists())->toBeTrue()
+        ->and(DB::table('sessions')->where('id', 'sess-mia')->exists())->toBeTrue();
+
+    Notification::assertNothingSent();
+});
+
 test('the current session can never be revoked by the single revoke', function () {
-    // La UI non offre la revoca sulla riga corrente; lato server il rifiuto
-    // è esplicito: un wire:call contraffatto con l'id della sessione
-    // corrente non deve potersi disconnettere da solo passando per la
-    // semantiche della revoca singola (il logout esiste già altrove).
+    // La UI non offre la revoca sulla riga corrente: il mount con il
+    // contesto di una riga senza suffixAction fallisce PRIMA di raggiungere
+    // il server (catch vendor dell'action non risolvibile) — questo test
+    // pinnano quella difesa a livello mount; la garanzia server-side del
+    // resolver è pinnata dal test adiacente (review test-automator #161 m1).
     $currentId = session()->getId();
 
     createSessionRowFor($this->user, $currentId);
@@ -210,6 +235,23 @@ test('the current session can never be revoked by the single revoke', function (
         ->and(DB::table('sessions')->where('id', 'sess-altro-1')->exists())->toBeTrue();
 
     Notification::assertNothingSent();
+});
+
+test('the revocation resolver refuses the current session server-side', function () {
+    // La UI non offre la revoca sulla riga corrente, quindi il mount con il
+    // contesto della riga corrente fallisce PRIMA di raggiungere il server
+    // (test precedente). Il rifiuto esplicito in revokeOneFor è la seconda
+    // linea: deve reggere anche senza la difesa del mount, per una futura
+    // refattorizzazione che esponga l'action su tutte le righe.
+    $currentId = session()->getId();
+
+    createSessionRowFor($this->user, $currentId);
+    createSessionRowFor($this->user, 'sess-altro-1');
+
+    expect(SessionRevocation::revokeOneByHashFor($this->user, SessionRevocation::surrogateFor($currentId)))->toBe(0)
+        ->and(DB::table('sessions')->where('id', $currentId)->exists())->toBeTrue()
+        ->and(SessionRevocation::revokeOneByHashFor($this->user, SessionRevocation::surrogateFor('sess-altro-1')))->toBe(1)
+        ->and(DB::table('sessions')->where('id', 'sess-altro-1')->exists())->toBeFalse();
 });
 
 test('the sessions list shows only own sessions', function () {
@@ -284,6 +326,20 @@ test('the kill-switch with no other sessions still signals detection with the ze
         ->not->toContain('0 sessioni sono state disconnesse');
 });
 
+test('the single-session revocation mail uses the singular wording', function () {
+    // Il ramo singolare è dedicato come quello del caso zero (review
+    // laravel-specialist #161): la revoca di UNA sessione non può leggere
+    // la forma plurale "1 sessioni sono state disconnesse".
+    $notification = new SessionsRevokedNotification(1, 'MozillaTest/1.0');
+
+    $mail = $notification->toMail($this->user);
+
+    $texts = implode("\n", $mail->introLines);
+
+    expect($texts)->toContain('1 sessione è stata disconnessa')
+        ->not->toContain('1 sessioni sono state disconnesse');
+});
+
 test('the zero-session kill-switch on the page sends the detection notice', function () {
     // Solo la sessione corrente: nessuna riga da disconnettere, notifica comunque.
     $component = profileComponent();
@@ -294,4 +350,41 @@ test('the zero-session kill-switch on the page sends the detection notice', func
     Notification::assertSentTo($this->user, SessionsRevokedNotification::class, function (SessionsRevokedNotification $notification): bool {
         return $notification->count === 0;
     });
+});
+
+test('a tripped session_disconnect limiter blocks the kill-switch even with a valid code', function () {
+    // La challenge è già pinnata sopra; qui è pinnato il PRIMO canale
+    // limiter condiviso: il tetto per utente sulla chiave
+    // pawdesk:auth:session_disconnect:rate_limit: (stessa disciplina delle
+    // superfici admin_grant #160 ed email_change #159) deve bloccare PRIMA
+    // della verifica, senza cancellare sessioni né inviare la detection.
+    ['provider' => $provider] = mfaCodesFor($this->user);
+
+    createSessionRowFor($this->user, 'sess-altro-1');
+
+    $rateLimitKey = 'pawdesk:auth:session_disconnect:rate_limit:'.Filament::getUserScopedAuthIdentifier();
+
+    foreach (range(1, 5) as $attempt) {
+        RateLimiter::hit($rateLimitKey);
+    }
+
+    $component = profileComponent();
+
+    $component->mountAction('disconnectOtherDevices', [], ['schemaComponent' => 'content']);
+    setMountedActionData($component, ['code' => $provider->getCurrentCode($this->user)]);
+
+    $thrown = null;
+
+    try {
+        $component->callMountedAction();
+    } catch (ValidationException $exception) {
+        $thrown = $exception;
+    }
+
+    expect($thrown)->toBeInstanceOf(ValidationException::class)
+        ->and($thrown?->errors()['mountedActions.0.data.code'] ?? [])
+        ->toContain('Troppi tentativi. Riprova più tardi.')
+        ->and(DB::table('sessions')->where('id', 'sess-altro-1')->exists())->toBeTrue();
+
+    Notification::assertNothingSent();
 });
