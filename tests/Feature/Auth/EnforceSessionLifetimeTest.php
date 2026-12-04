@@ -28,21 +28,6 @@ use function Pest\Laravel\post;
 use function Pest\Laravel\travelTo;
 use function Pest\Laravel\withSession;
 
-/**
- * @return array<string, mixed>
- */
-function mfaSessionFor(User $user, Carbon $loginAt): array
-{
-    $secret = $user->getAppAuthenticationSecret();
-    assert(is_string($secret) && $secret !== '');
-
-    return [
-        EnforceSessionLifetime::STARTED_AT_KEY => $loginAt->timestamp,
-        EnforceSessionLifetime::MFA_VERIFIED_KEY => true,
-        EnforceSessionLifetime::MFA_SECRET_HASH_KEY => hash('sha256', $secret),
-    ];
-}
-
 test('magic link login without mfa stamps auth_started_at and auth_mfa_verified false', function () {
     $loginAt = Carbon::create(2026, 12, 2, 10, 0, 0);
     travelTo($loginAt);
@@ -134,7 +119,7 @@ test('session without mfa stays active before 12 hours and expires at 12 hours',
         ->assertSee('La tua sessione è scaduta. Effettua nuovamente l\'accesso.');
 });
 
-test('session with mfa survives active use past 12 hours and expires at 72 hours', function () {
+test('session with mfa survives active use past 12 hours and enters quarantine at 72 hours', function () {
     $loginAt = Carbon::create(2026, 12, 2, 8, 0, 0);
     travelTo($loginAt);
 
@@ -165,14 +150,13 @@ test('session with mfa survives active use past 12 hours and expires at 72 hours
     get("/{$tenant->slug}")->assertOk();
     assertAuthenticatedAs($user);
 
+    // Dal #174 il cap di 72h per le sessioni MFA non è più logout: entra in
+    // quarantena e reindirizza alla step-up TOTP. L'hard-expire alla
+    // scadenza della quarantena è pinnato in SessionQuarantineTest.
     travelTo($loginAt->copy()->addHours(72));
-    get("/{$tenant->slug}")->assertRedirect('/login');
+    get("/{$tenant->slug}")->assertRedirect('/auth/session-step-up');
 
-    assertGuest();
-
-    get('/login')
-        ->assertOk()
-        ->assertSee('La tua sessione è scaduta. Effettua nuovamente l\'accesso.');
+    assertAuthenticatedAs($user);
 });
 
 test('disabling mfa mid-session drops the absolute cap from 72 hours to 12 hours', function () {

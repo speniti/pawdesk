@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 use App\Filament\Auth\MultiFactor\PawDeskAppAuthentication;
 use App\Filament\Pages\Auth\Profile;
+use App\Http\Middleware\EnforceSessionLifetime;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\MagicLinkService;
 use Filament\Facades\Filament;
 use Filament\Panel;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 use function Pest\Laravel\actingAs;
@@ -69,6 +71,26 @@ function challengeUser(array $attributes = []): array
 function issueToken(User $user): string
 {
     return (string) str(app(MagicLinkService::class)->issueLink($user))->after('/auth/magic-link/');
+}
+
+/**
+ * Le TRE chiavi di sessione MFA-privilegiata all'istante di login dato: la
+ * stessa scrittura di MagicLinkConfirmation::completeLogin dopo la challenge
+ * TOTP superata. Condivisa dai test del tetto di sessione (#158) e di
+ * quarantena/step-up (#174).
+ *
+ * @return array<string, mixed>
+ */
+function mfaSessionFor(User $user, Carbon $loginAt): array
+{
+    $secret = $user->getAppAuthenticationSecret();
+    assert(is_string($secret) && $secret !== '');
+
+    return [
+        EnforceSessionLifetime::STARTED_AT_KEY => $loginAt->timestamp,
+        EnforceSessionLifetime::MFA_VERIFIED_KEY => true,
+        EnforceSessionLifetime::MFA_SECRET_HASH_KEY => hash('sha256', $secret),
+    ];
 }
 
 /**
