@@ -8,14 +8,12 @@ use App\Models\User;
 use App\Notifications\EmailChangeConfirmationNotification;
 use App\Notifications\EmailChangeNoticeNotification;
 use App\Services\PendingEmailService;
+use App\Support\StepUpSchema;
 use Closure;
 use Filament\Actions\Action;
-use Filament\Actions\Contracts\HasActions;
-use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
 use Filament\Auth\Pages\EditProfile;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\OneTimeCodeInput;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Schemas\Components\Callout;
@@ -23,9 +21,6 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Components\Utilities\Get;
-use Filament\Schemas\Components\Utilities\Set;
-use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -34,12 +29,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
-use LogicException;
-use SensitiveParameter;
 
 /**
  * In a passwordless app the email IS the account identity, so an email
@@ -182,7 +173,8 @@ class Profile extends EditProfile
      * La action richiede lo step-up TOTP SOLO con MFA attiva: senza MFA non
      * c'è alcun secondo fattore da richiedere e il flusso resta un click
      * (la verifica di possesso della nuova casella arriva comunque dal link
-     * di conferma).
+     * di conferma). La challenge è il builder condiviso (#160): stesse
+     * semantiche della creazione/promozione Admin.
      */
     private function getEmailChangeAction(): Action
     {
@@ -191,33 +183,6 @@ class Profile extends EditProfile
         if (! $user instanceof User) {
             return Action::make('changeEmail')->hidden();
         }
-
-        $provider = collect(Filament::getMultiFactorAuthenticationProviders())
-            ->first(fn (MultiFactorAuthenticationProvider $candidate): bool => $candidate instanceof AppAuthentication);
-
-        $mfaRequired = $provider !== null && $provider->isEnabled($user);
-
-        $rateLimitAuthenticationAttempt = static function (string $codeStatePath): void {
-            $rateLimitingKey = 'pawdesk:auth:email_change:rate_limit:'.Filament::getUserScopedAuthIdentifier();
-
-            if (RateLimiter::tooManyAttempts($rateLimitingKey, maxAttempts: 5)) {
-                throw ValidationException::withMessages([
-                    $codeStatePath => 'Troppi tentativi. Riprova più tardi.',
-                ]);
-            }
-
-            RateLimiter::hit($rateLimitingKey);
-        };
-
-        $getCodeStatePath = static function (Schema $schema): string {
-            $code = $schema->getComponent('code');
-
-            if (! $code instanceof OneTimeCodeInput) {
-                throw new LogicException('The code input could not be found in the email change schema.');
-            }
-
-            return $code->getStatePath() ?? throw new LogicException('The code input state path could not be found in the email change schema.');
-        };
 
         $schema = [
             TextInput::make('newEmail')
@@ -277,7 +242,8 @@ class Profile extends EditProfile
             ->schema($schema)
             // Secondo canale del limiter, come nelle action MFA: anche il
             // submit senza codice (o le richieste ripetute dell'email) passa
-            // dal tetto di 5 (#159).
+            // dal tetto di 5 (#159). La challenge è sempre montata qui, il
+            // cap non ha quindi condizioni di visibilità da rispettare.
             ->rateLimit(5)
             ->modalSubmitAction(fn (Action $submitAction) => $submitAction
                 ->label('Invia il link di conferma')
@@ -286,85 +252,27 @@ class Profile extends EditProfile
                 $this->requestEmailChange($user, mb_trim((string) ($data['newEmail'] ?? '')));
             });
 
-        if (! $mfaRequired || ! $provider instanceof AppAuthentication) {
-            return $action;
-        }
-
-        $isRecoverable = $provider->isRecoverable();
-
         // Lo step-up replica la disciplina della action di disattivazione
         // MFA (#76): codice corrente con anti-replay sul secret salvato,
         // codice di recupero come prova alternativa, rate limit per utente
-        // PRIMA della validazione del form (5 tentativi) (#159).
-        $schema[] = OneTimeCodeInput::make('code')
-            ->label('Codice corrente')
-            ->belowContent(fn (Get $get): Action => Action::make('useRecoveryCode')
-                ->label('Usa un codice di recupero')
-                ->link()
-                ->action(fn (Set $set) => $set('useRecoveryCode', true))
-                ->visible(fn (): bool => $isRecoverable && (! $get('useRecoveryCode'))))
-            ->validationAttribute('codice corrente')
-            ->required(fn (Get $get): bool => (! $isRecoverable) || (! $get('useRecoveryCode')) || blank($get('recoveryCode')))
-            // Coppia vendor (getChallengeFormComponents, parity della review
-            // laravel-specialist 03/12/2026, #159 m1): nel percorso recovery il
-            // campo TOTP è escluso da dehydration E dalla validazione — un
-            // futuro state cast che converte null in '' non farebbe fallire il
-            // recupero con "Il codice non è valido".
-            ->dehydrated(fn (Get $get): bool => (! $isRecoverable) || (! $get('useRecoveryCode')) || blank($get('recoveryCode')))
-            ->validatedWhenNotDehydrated(false)
-            ->rule(function () use ($provider, $user): Closure {
-                return function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail) use ($provider, $user): void {
-                    // Secret esplicito dallo stato salvato dell'utente e
-                    // anti-replay sempre: nessun secret volatile (#76).
-                    if (is_string($value) && $provider->verifyCode($value, $provider->getSecret($user), shouldPreventCodeReuse: true)) {
-                        return;
-                    }
+        // PRIMA della validazione (5 tentativi) (#159) — builder condiviso
+        // con le superfici di concessione Admin (#160).
+        $challenge = StepUpSchema::challengeForOperatingUser();
 
-                    $fail('Il codice non è valido. Riprova.');
-                };
-            });
+        if ($challenge === null) {
+            return $action;
+        }
 
-        $schema[] = TextInput::make('recoveryCode')
-            ->label('Codice di recupero')
-            ->validationAttribute('codice di recupero')
-            ->password()
-            ->revealable(Filament::arePasswordsRevealable())
-            ->autocomplete('one-time-code')
-            // Validate the normalized value without making the input natively required when a one-time code is used.
-            ->rule('required', fn (Get $get): bool => blank($get('code')))
-            ->rule(function () use ($provider, $user): Closure {
-                return function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail) use ($provider, $user): void {
-                    if (blank($value)) {
-                        return;
-                    }
+        ['provider' => $provider, 'user' => $challengeUser] = $challenge;
 
-                    if (is_string($value) && $provider->verifyRecoveryCode($value, $user)) {
-                        return;
-                    }
+        $action->schema([
+            ...$schema,
+            ...StepUpSchema::make($provider, $challengeUser),
+        ]);
 
-                    $fail('Codice di recupero non valido.');
-                };
-            })
-            ->visible(fn (Get $get): bool => $isRecoverable && $get('useRecoveryCode'))
-            ->live(onBlur: true);
-
-        $action->schema($schema);
-
-        $action->beforeFormValidated(function (HasActions&HasSchemas $livewire) use ($getCodeStatePath, $rateLimitAuthenticationAttempt): void {
-            $mountedActionSchemaName = $livewire->getMountedActionSchemaName();
-
-            if ($mountedActionSchemaName === null) {
-                throw new LogicException('The mounted email change schema could not be found.');
-            }
-
-            $mountedActionSchema = $livewire->getSchema($mountedActionSchemaName);
-
-            if ($mountedActionSchema === null) {
-                throw new LogicException('The mounted email change schema could not be found.');
-            }
-
-            $rateLimitAuthenticationAttempt($getCodeStatePath($mountedActionSchema));
-        });
+        // Il builder usa il campo code del medesimo schema montato: la chiave
+        // del limiter resta quella pinnata dai test #159.
+        $action->beforeFormValidated(StepUpSchema::rateLimitHook('pawdesk:auth:email_change:rate_limit:'));
 
         return $action;
     }

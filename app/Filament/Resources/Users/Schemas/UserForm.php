@@ -5,9 +5,14 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Users\Schemas;
 
 use App\Enums\UserRole;
+use App\Models\User;
+use App\Support\StepUpSchema;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Model;
 
 class UserForm
 {
@@ -46,7 +51,57 @@ class UserForm
                     ->label('Ruolo')
                     ->options(UserRole::class)
                     ->default(UserRole::Staff)
-                    ->required(),
+                    ->required()
+                    // live(): la visibilità dei campi step-up (#160) reagisce
+                    // alla scelta del ruolo — senza live() la challenge per
+                    // Admin resterebbe nascosta dopo la selezione e il
+                    // required colpirebbe un campo invisibile.
+                    ->live(),
+
+                // Step-up TOTP (#160): la challenge si monta SOLO quando il
+                // ruolo risultante è Admin — in modifica, solo sulla
+                // promozione (il record non era già Admin, scelta titolare
+                // 04/12/2026). Con MFA assente dall'attore i campi non
+                // esistono: l'operazione resta un click e la detection passa
+                // dalla notifica AdminGrantedNotification. I campi nascosti
+                // non validano né dehydrano (CanBeValidated.php:110): i
+                // ruoli Staff non incontrano la challenge e non consumano il
+                // tetto del limiter.
+                ...(self::stepUpComponents()),
             ]);
+    }
+
+    /**
+     * @return list<Component>
+     */
+    private static function stepUpComponents(): array
+    {
+        $challenge = StepUpSchema::challengeForOperatingUser();
+
+        if ($challenge === null) {
+            return [];
+        }
+
+        return StepUpSchema::make(
+            $challenge['provider'],
+            $challenge['user'],
+            visible: static function (Get $get, ?Model $record): bool {
+                $resultingRole = $get('role');
+
+                $resultingRoleValue = $resultingRole instanceof UserRole ? $resultingRole->value : $resultingRole;
+
+                if ($resultingRoleValue !== UserRole::Admin->value) {
+                    return false;
+                }
+
+                // Creazione (nessun record): la scelta Admin nel form basta.
+                // In modifica: solo la transizione Staff→Admin è una
+                // escalation di privilegi — editare un Admin esistente senza
+                // cambio ruolo non crea percorsi di persistenza senza MFA.
+                return $record === null
+                    || ! $record instanceof User
+                    || $record->role !== UserRole::Admin;
+            },
+        );
     }
 }

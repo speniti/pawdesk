@@ -70,6 +70,16 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             ->exists();
     }
 
+    /**
+     * Gli Admin di un salone tranne uno (#160): l'insieme destinatario delle
+     * notifiche di concessione e revoca del ruolo (l'attore escluso; chi
+     * viene demosso non è più Admin e la stessa query lo esclude).
+     */
+    public function scopeAdminsExcluding($query, self $actor): void
+    {
+        $query->where('role', UserRole::Admin)->whereKeyNot($actor);
+    }
+
     public function tenants(): BelongsToMany
     {
         return $this->belongsToMany(Tenant::class)->withTimestamps();
