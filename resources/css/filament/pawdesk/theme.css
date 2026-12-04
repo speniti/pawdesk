@@ -21,3 +21,22 @@
 .otp-code-grid:has([data-validation-error]) {
     margin-bottom: 2rem;
 }
+
+/* Grafico "Fatturato mensile" (RevenueChart #178): il vendor (widgets/css/
+   chart-widget.css) dà al frame aspect-ratio 1 base e 1.5 (3:2) oltre 24rem
+   di container — su larghezza piena (~1150px) il line chart supera i 750px
+   d'altezza. Il titolo chiede 21:9 sugli SCHERMI GROSSI (review
+   code-reviewer 04/12/2026, m3): l'override è scodato alla stessa container
+   query del vendor (≥24rem, il container è già dichiarato su
+   .fi-section-content) così il mobile conserva il comportamento vendor.
+   Le regole vendor vivono in layer(components): questa regola unlayered
+   vince a parità di selettore. ATTENZIONE: $maxHeight su RevenueChart deve
+   restare null — il vendor aggiungerebbe fi-wi-chart-frame-no-aspect-ratio
+   ed escluderebbe il selettore qui sotto (check-up agli upgrade Filament:
+   le classi fi-* sono la surface di styling dei temi, non API
+   contrattualizzata). */
+@container (min-width: 24rem) {
+    .fi-wi-chart .fi-wi-chart-frame:not(.fi-wi-chart-frame-no-aspect-ratio) {
+        aspect-ratio: 21 / 9;
+    }
+}

@@ -7,8 +7,11 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Notifications\EmailChangeConfirmationNotification;
 use App\Services\PendingEmailService;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification as FilamentNotification;
+use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -67,9 +70,34 @@ test('a forged profile save cannot change the email address directly', function 
 test('the profile page renders the email change button', function () {
     // Pin del percorso di PRODUZIONE (review laravel-specialist 03/12/2026,
     // #159 m4): i test under mount in-memory la action, ma nulla fallirebbe
-    // se il render del bottone si rompesse (es. regressione sul belowContent
-    // del campo email). Questo pin esercita il render reale dello schema.
+    // se il render del bottone si rompesse (es. regressione sull'affix
+    // action del campo email). Questo pin esercita il render reale dello
+    // schema.
     Livewire::test(Profile::class)->assertSee('Cambia email');
+});
+
+test('the email change action is a suffix action of the email field', function () {
+    // #178: la CTA vive DENTRO il campo (suffixAction del vendor — cliccabile
+    // su campo disabled, HasAffixes), non come blocco belowContent che la
+    // staccava visivamente dal campo. Un revert a belowContent svuota le
+    // affix actions e fa morire questo test.
+    $component = Livewire::test(Profile::class)->instance();
+
+    assert($component instanceof Profile);
+
+    $schema = $component->getSchema('form');
+
+    assert($schema instanceof Schema);
+
+    $emailField = $schema->getComponent('email');
+
+    assert($emailField instanceof TextInput);
+
+    $suffixNames = collect($emailField->getSuffixActions())
+        ->map(fn (Action $action): string => $action->getName())
+        ->all();
+
+    expect($suffixNames)->toContain('changeEmail');
 });
 
 test('without mfa the change proceeds with only the new address', function () {

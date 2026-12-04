@@ -91,9 +91,9 @@ class Profile extends EditProfile
 
     public function form(Schema $schema): Schema
     {
-        // La regola sta dove si agisce: sotto il campo email (Field
-        // belowContent, verificato in vendor Field.php). Il vendor tipa il
-        // ritorno come Component: il campo reale è un TextInput
+        // La regola sta dove si agisce: sul campo email (suffixAction,
+        // HasAffixes — Field.php:627-630). Il vendor tipa il ritorno come
+        // Component: il campo reale è un TextInput
         // (EditProfile::getEmailFormComponent), assert per il narrowing
         // richiesto da phpstan (#76).
         $emailFormComponent = $this->getEmailFormComponent();
@@ -116,7 +116,15 @@ class Profile extends EditProfile
                     // action dedicata (eventuale step-up TOTP inclusa).
                     ->disabled()
                     ->dehydrated(false)
-                    ->belowContent($this->getEmailChangeAction()),
+                    // La CTA vive DENTRO il campo (suffixAction del vendor,
+                    // #178): cliccabile su campo disabled (le affix actions
+                    // sono filtrate solo da isVisible, mai da isDisabled —
+                    // Field.php:627-630) e integrata nel flusso del form,
+                    // al posto del blocco belowContent che la staccava
+                    // visivamente. Le suffix actions entrano in cacheActions
+                    // (HasActions.php:122-127): il mount della modal resta
+                    // identico.
+                    ->suffixAction($this->getEmailChangeAction()),
             ]);
     }
 
@@ -256,9 +264,13 @@ class Profile extends EditProfile
             ->label('Cambia email')
             ->color('primary')
             ->icon(Heroicon::OutlinedEnvelope)
-            // Bottone: la action sostituisce il vecchio "scrivi + salva" come
-            // unico modo per muovere l'identità — peso visuale da CTA (#76).
-            ->button()
+            // Link (richiesta titolare 04/12/2026, #178): azione secondaria
+            // agganciata a un campo — l'idioma del vendor per i link su campo
+            // è ->link() (cf. "Usa un codice di recupero" in
+            // AppAuthentication). Senza URL il tag resta <button> con lo
+            // stesso wire:click della view bottone: cambia solo il peso
+            // visuale (link.css: text-sm, niente padding).
+            ->link()
             ->modalWidth(Width::Medium)
             ->modalHeading('Cambia email')
             ->modalDescription('Il cambio richiede la conferma tramite link inviato al nuovo indirizzo.')
