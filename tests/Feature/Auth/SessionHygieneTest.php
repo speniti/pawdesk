@@ -6,6 +6,7 @@ use App\Filament\Pages\Auth\Profile;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Notifications\SessionsRevokedNotification;
+use App\Support\SessionRevocation;
 use Filament\Infolists\Components\TextEntry;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -225,8 +226,8 @@ test('the sessions list shows only own sessions', function () {
 
     $schema = $component->getSchema('content');
 
-    $currentRow = $schema->getComponent('session-'.$currentId);
-    $foreignRow = $schema->getComponent('session-sess-altrui');
+    $currentRow = $schema->getComponent('session-'.SessionRevocation::surrogateFor($currentId));
+    $foreignRow = $schema->getComponent('session-'.SessionRevocation::surrogateFor('sess-altrui'));
 
     expect($currentRow)->not->toBeNull()
         ->and($foreignRow)->toBeNull();
@@ -244,14 +245,26 @@ test('the current device row has no revoke action while the other rows do', func
 
     $schema = $component->getSchema('content');
 
-    $currentRow = $schema->getComponent('session-'.$currentId);
+    $currentRow = $schema->getComponent('session-'.SessionRevocation::surrogateFor($currentId));
 
     assert($currentRow instanceof TextEntry);
 
-    $otherRow = $schema->getComponent('session-sess-mia-2');
+    $otherRow = $schema->getComponent('session-'.SessionRevocation::surrogateFor('sess-mia-2'));
 
     assert($otherRow instanceof TextEntry);
 
+    $suffixActions = array_values($otherRow->getSuffixActions());
+
+    expect($suffixActions)->toHaveCount(1);
+
+    $revokeAction = $suffixActions[0];
+
+    // Il surrogato (sha256 non reversibile) sostituisce l'id nel markup: con
+    // driver database l'id È il valore del cookie di sessione — scriverlo in
+    // wire:key o negli argomenti action permetterebbe a JS same-origin di
+    // leggere gli id delle sessioni sorelle bypassando HttpOnly (review
+    // security #161 s2).
     expect($currentRow->getSuffixActions())->toBeEmpty()
-        ->and($otherRow->getSuffixActions())->not->toBeEmpty();
+        ->and($revokeAction->getArguments())->toBe(['session' => SessionRevocation::surrogateFor('sess-mia-2')])
+        ->and(json_encode($revokeAction->getArguments()))->not->toContain('sess-mia-2');
 });

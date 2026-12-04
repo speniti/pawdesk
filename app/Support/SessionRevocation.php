@@ -48,23 +48,24 @@ final class SessionRevocation
     }
 
     /**
-     * Revoca SINGOLA dal kill-switch self-service (#161). Il where su
-     * user_id è la difesa contro un wire:call contraffatto con l'id di
-     * un'altra utenza; la sessione corrente è rifiutata esplicitamente —
-     * la UI non la offre e il logout esiste già altrove.
+     * Revoca SINGOLA dal kill-switch self-service (#161): accetta il
+     * SURROGATO (surrogateFor) e risolve l'id reale matchando le sessioni
+     * dell'utente — un wire:call contraffatto con l'id (o il surrogato) di
+     * un'altra utenza non risolve nulla. La sessione corrente è rifiutata
+     * esplicitamente in revokeOneFor: la UI non la offre e il logout esiste
+     * già altrove.
      *
-     * @return int righe eliminate (0 = id altrui, assente o corrente).
+     * @return int righe eliminate (0 = surrogato ignoto, id altrui o corrente).
      */
-    public static function revokeOneFor(Authenticatable $user, string $sessionId): int
+    public static function revokeOneByHashFor(Authenticatable $user, string $sessionHash): int
     {
-        if ($sessionId === session()->getId()) {
-            return 0;
+        foreach (self::activeSessionsFor($user) as $session) {
+            if (hash_equals(self::surrogateFor((string) $session->id), $sessionHash)) {
+                return self::revokeOneFor($user, (string) $session->id);
+            }
         }
 
-        return self::table()
-            ->where('user_id', $user->getAuthIdentifier())
-            ->where('id', $sessionId)
-            ->delete();
+        return 0;
     }
 
     /**
@@ -85,6 +86,30 @@ final class SessionRevocation
         }
 
         $query->delete();
+    }
+
+    /**
+     * Il surrogato NON reversibile dell'id di sessione per il markup del
+     * Profilo (#161, review security s2): col driver database l'id È il
+     * valore del cookie di sessione — scriverlo in wire:key o negli
+     * argomenti action permetterebbe a JS same-origin di leggere gli id
+     * delle sessioni sorelle bypassando HttpOnly.
+     */
+    public static function surrogateFor(string $sessionId): string
+    {
+        return hash('sha256', $sessionId);
+    }
+
+    private static function revokeOneFor(Authenticatable $user, string $sessionId): int
+    {
+        if ($sessionId === session()->getId()) {
+            return 0;
+        }
+
+        return self::table()
+            ->where('user_id', $user->getAuthIdentifier())
+            ->where('id', $sessionId)
+            ->delete();
     }
 
     /**

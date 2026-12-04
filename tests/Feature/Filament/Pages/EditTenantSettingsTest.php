@@ -449,3 +449,59 @@ describe('api keys masking (#161)', function () {
             ->and($vonageApiSecret->isPasswordRevealable())->toBeFalse();
     });
 });
+
+describe('api keys confidentiality (#161, review security s1)', function () {
+    // Le chiavi ESISTENTI non lasciano mai il server: il fill non le idrata
+    // nello stato Livewire (wire:snapshot serializza le proprietà pubbliche —
+    // password() e la rimozione della lente cambiano solo il rendering,
+    // review security-engineer #161 s1). Sul blank il save ripristina dal DB
+    // col medesimo pattern di buffer_minutes (#81).
+    test('existing api keys never reach the client state', function () {
+        $this->tenant->update([
+            'notification_settings' => [
+                'mailgun_api_key' => 'chiave-nel-db',
+                'vonage_api_key' => 'vonage-nel-db',
+                'vonage_api_secret' => 'segreto-nel-db',
+            ],
+        ]);
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        $component = Livewire::test(EditTenantSettings::class)->instance();
+
+        assert($component instanceof EditTenantSettings);
+
+        expect($component->data['notification_settings']['mailgun_api_key'] ?? null)->toBeNull()
+            ->and($component->data['notification_settings']['vonage_api_key'] ?? null)->toBeNull()
+            ->and($component->data['notification_settings']['vonage_api_secret'] ?? null)->toBeNull();
+    });
+
+    test('saving with blank api keys preserves the stored values', function () {
+        $this->tenant->update([
+            'notification_settings' => [
+                'mailgun_api_key' => 'chiave-nel-db',
+                'vonage_api_key' => 'vonage-nel-db',
+                'vonage_api_secret' => 'segreto-nel-db',
+                'mailgun_domain' => 'vecchio.example.com',
+            ],
+        ]);
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        Livewire::test(EditTenantSettings::class)
+            ->fillForm([
+                'notification_settings' => [
+                    'mailgun_domain' => 'nuovo.example.com',
+                ],
+            ])
+            ->call('save')
+            ->assertNotified();
+
+        $settings = $this->tenant->refresh()->notification_settings;
+
+        expect($settings['mailgun_api_key'])->toBe('chiave-nel-db')
+            ->and($settings['vonage_api_key'])->toBe('vonage-nel-db')
+            ->and($settings['vonage_api_secret'])->toBe('segreto-nel-db')
+            ->and($settings['mailgun_domain'])->toBe('nuovo.example.com');
+    });
+});

@@ -233,7 +233,7 @@ class Profile extends EditProfile
                     ->send();
             });
 
-        return $this->withStepUp($action, $user);
+        return $this->withStepUp($action);
     }
 
     /**
@@ -387,7 +387,7 @@ class Profile extends EditProfile
                     return;
                 }
 
-                $deleted = SessionRevocation::revokeOneFor($user, $arguments['session']);
+                $deleted = SessionRevocation::revokeOneByHashFor($user, $arguments['session']);
 
                 if ($deleted === 0) {
                     return;
@@ -402,7 +402,7 @@ class Profile extends EditProfile
                     ->send();
             });
 
-        return $this->withStepUp($action, Filament::auth()->user());
+        return $this->withStepUp($action);
     }
 
     /**
@@ -427,7 +427,12 @@ class Profile extends EditProfile
 
             $lastActive = Carbon::createFromTimestamp((int) $session->last_activity)->locale('it')->diffForHumans();
 
-            $entry = TextEntry::make('session-'.$session->id)
+            // Il surrogato sha256 sostituisce l'id nel markup (#161, review
+            // security s2): col driver database l'id È il cookie di sessione,
+            // non deve finire in wire:key né negli argomenti action.
+            $surrogate = SessionRevocation::surrogateFor((string) $session->id);
+
+            $entry = TextEntry::make('session-'.$surrogate)
                 ->state((string) $session->user_agent)
                 ->label($isCurrent ? 'Questo dispositivo' : 'Dispositivo')
                 ->hint($lastActive)
@@ -435,7 +440,7 @@ class Profile extends EditProfile
 
             return $isCurrent
                 ? $entry
-                : $entry->suffixAction($this->getRevokeSessionAction()->arguments(['session' => $session->id]));
+                : $entry->suffixAction($this->getRevokeSessionAction()->arguments(['session' => $surrogate]));
         }, $sessions);
     }
 
@@ -521,9 +526,12 @@ class Profile extends EditProfile
      * Le azioni di igiene condividono la disciplina dello step-up: con MFA
      * attiva portano la challenge del builder #160 (sempre visibile in
      * modal) e i due canali limiter sulla chiave comune — è lo stesso
-     * privilegio, chi gestisce una superficie gestisce l'altra.
+     * privilegio, chi gestisce una superficie gestisce l'altra. La challenge
+     * è SEMPRE quella dell'utente operante (challengeForOperatingUser):
+     * nessun parametro utente esterno, perché un chiamante potrebbe credere
+     * che la challenge verifichi un altro utente (review security #161 s3).
      */
-    private function withStepUp(Action $action, ?User $user): Action
+    private function withStepUp(Action $action): Action
     {
         $challenge = StepUpSchema::challengeForOperatingUser();
 

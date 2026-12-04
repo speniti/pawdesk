@@ -8,6 +8,7 @@ use App\Http\Middleware\EnforceSessionLifetime;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\MagicLinkService;
+use App\Support\SessionRevocation;
 use Filament\Facades\Filament;
 use Filament\Panel;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -229,13 +230,18 @@ function mfaSetRegenerateRecoveryData(Profile $component, string $recoveryCode):
  * Monta la revoca singola di una sessione (#161): è una suffixAction della
  * riga TextEntry del dispositivo (stesso idioma del cambio email, #178) —
  * le affix actions si risolvono SOLO col contesto della chiave del campo
- * ospite ('content.session-<id>'), mai per traversa per nome dal root:
- * HasComponents::getAction chiama $component->getAction() solo quando la
- * nestedContainerKey corrisponde alla chiave del campo. Nel browser il
- * bottone renderizzato porta il contesto corretto dal vendor: solo
- * l'helper in-memory ha bisogno della chiave esplicita.
+ * ospite, mai per traversa per nome dal root: HasComponents::getAction
+ * chiama $component->getAction() solo quando la nestedContainerKey
+ * corrisponde alla chiave del campo. La chiave e l'argomento portano il
+ * SURROGATO sha256 dell'id (non reversibile — review security #161 s2:
+ * l'id di sessione è il valore del cookie col driver database e non deve
+ * finire nel markup). Nel browser il bottone renderizzato porta il
+ * contesto corretto dal vendor: solo l'helper in-memory ha bisogno della
+ * chiave esplicita.
  */
 function mountRevokeSessionAction(Profile $component, string $sessionId): void
 {
-    $component->mountAction('revokeSession', ['session' => $sessionId], ['schemaComponent' => 'content.session-'.$sessionId]);
+    $surrogate = SessionRevocation::surrogateFor($sessionId);
+
+    $component->mountAction('revokeSession', ['session' => $surrogate], ['schemaComponent' => 'content.session-'.$surrogate]);
 }
