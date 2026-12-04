@@ -274,3 +274,27 @@ test('staff submissions do not consume the step-up rate limiter', function () {
 
     expect(RateLimiter::attempts($rateLimitKey))->toBe(0);
 });
+
+test('staff submissions do not trip the vendor action rate limit cap', function () {
+    // Il canale vendor ->rateLimit() (rateLimitCap) deve restare CHIUSO per i
+    // ruoli Staff (ramo null del ternario su isHidden): l'onboarding in serie
+    // di Staff da parte di un attore con MFA attiva non è un'escalation e non
+    // deve esaurire il tetto per submit — l'inversione del ternario bloccherebbe
+    // la sesta creazione con un falso positivo di rate limit (review 3 #160,
+    // mutazione sopravvissuta senza questo pin).
+    mfaCodesFor($this->admin);
+
+    foreach (range(1, 6) as $attempt) {
+        $newUserData = User::factory()->make();
+
+        Livewire::test(ManageUsers::class)
+            ->callAction('create', data: [
+                'name' => $newUserData->name,
+                'email' => $newUserData->email,
+                'role' => 'staff',
+            ])
+            ->assertHasNoFormErrors();
+
+        expect(User::where('email', $newUserData->email)->exists())->toBeTrue();
+    }
+});
