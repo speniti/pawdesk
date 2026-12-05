@@ -9,6 +9,11 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
+/**
+ * Sync-by-design (#183): è la credenziale di login stessa — l'invio
+ * sincrono garantisce che il link parta prima della risposta ("Link
+ * inviato") e una coda ferma non deve poter bloccare l'ingresso.
+ */
 class MagicLinkNotification extends Notification
 {
     use Queueable;

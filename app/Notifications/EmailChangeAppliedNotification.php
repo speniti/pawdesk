@@ -13,6 +13,10 @@ use Illuminate\Notifications\Notification;
  * the legitimate owner learns the change went through even if they missed
  * the request notice — the last chance to react before the old mailbox
  * stops receiving account email.
+ *
+ * Sync-by-design (#183): it is the LAST signal toward the OLD mailbox —
+ * in a hostile change the attacker already controls the new address, and
+ * a stalled queue would silently lose exactly this warning.
  */
 class EmailChangeAppliedNotification extends Notification
 {

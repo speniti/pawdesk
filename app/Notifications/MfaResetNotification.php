@@ -8,6 +8,13 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
+/**
+ * Sync-by-design (#183): il segnale di detection del reset MFA deve
+ * partire anche durante un incident, quando la coda può essere giusta —
+ * non deve dipendere dalla salute del worker. In più l'esito riportato a
+ * fine comando ("Notifica inviata a tutte le mailbox note") è veritiero
+ * solo con invio sincrono (review laravel-specialist #183 m3).
+ */
 class MfaResetNotification extends Notification
 {
     use Queueable;

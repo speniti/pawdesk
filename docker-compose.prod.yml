@@ -66,6 +66,9 @@ services:
       DB_DATABASE: /var/www/html/storage/app/private/database.sqlite
     # Compose splitte il command con shlex (niente shell): `sh -c` serve per
     # la guardia, `exec` per mantenere i segnali sul processo di queue (#73).
+    # `--backoff=10` vale solo per i job SENZA backoff esplicito: le notifiche
+    # di detection (#183) e gli appuntamenti dichiarano backoff=60 a livello
+    # job e hanno sempre precedenza (Worker::calculateBackoff, review #183 m3).
     command: sh -c 'php artisan app:check-production-config && exec php artisan queue:work --tries=3 --backoff=10'
     env_file:
       - .env

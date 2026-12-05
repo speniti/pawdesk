@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Detection self-service della disconnessione sessioni (#161): parte verso
@@ -14,14 +17,33 @@ use Illuminate\Notifications\Notification;
  * il dispositivo indicato non è il suo, qualcuno ha il controllo della sua
  * sessione e sta azzerando le altre — la mail è il segnale per reagire.
  */
-class SessionsRevokedNotification extends Notification
+class SessionsRevokedNotification extends Notification implements ShouldQueue
 {
     use Queueable;
+
+    public int $backoff = 60;
+
+    public int $tries = 3;
 
     public function __construct(
         public readonly int $count,
         public readonly string $device,
-    ) {}
+    ) {
+        // Job post-commit: la revoca (SQL diretto, non transazionale di
+        // norma) accoda senza tenere la risposta del Profilo occupata
+        // dall'invio SMTP (#183, pattern BaseAppointmentNotification).
+        $this->afterCommit();
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        // Mail di detection non consegnata dopo i retry (#183, review
+        // laravel-specialist m1): log esplicito invece del silenzio di
+        // failed_jobs — fallimenti continui indicano SMTP rotto.
+        Log::error('SessionsRevokedNotification: invio fallito dopo i retry', [
+            'exception' => $exception?->getMessage(),
+        ]);
+    }
 
     public function toMail(object $notifiable): MailMessage
     {
