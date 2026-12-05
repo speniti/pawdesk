@@ -41,6 +41,15 @@ class Tenant extends Model
     /** @use HasFactory<TenantFactory> */
     use HasFactory;
 
+    /**
+     * Le chiavi credenziali con semantica "blank = mantieni l'attuale"
+     * (#161): fonte unica per il fill del form (mai idratate nello stato
+     * Livewire), il ripristino nel save e la whitelist del reset — la
+     * duplicazione rischierebbe il wipe silenzioso di una chiave (review
+     * laravel-specialist #161 m2).
+     */
+    public const array NOTIFICATION_CREDENTIAL_KEYS = ['mailgun_api_key', 'vonage_api_key', 'vonage_api_secret'];
+
     protected $attributes = [
         'opening_hours' => '{}',
         'settings' => '{}',
@@ -175,6 +184,32 @@ class Tenant extends Model
     public function privacyVatNumber(): ?string
     {
         return $this->settings['privacy_vat_number'] ?? null;
+    }
+
+    /**
+     * Rimuove la credenziale salvata (reset dal Profilo impostazioni, #161):
+     * rilegge lo stato CORRENTE del DB, quindi un reset concorrente di
+     * un altro admin restituisce false senza scrivere stato stale — il
+     * chiamante notifica "già rimossa" (review laravel-specialist #161,
+     * iterazione ux 05/12/2026). Le altre chiavi restano intatte.
+     */
+    public function removeNotificationCredential(string $key): bool
+    {
+        if (! in_array($key, self::NOTIFICATION_CREDENTIAL_KEYS, true)) {
+            return false;
+        }
+
+        $settings = $this->notification_settings ?? [];
+
+        if (! filled($settings[$key] ?? null)) {
+            return false;
+        }
+
+        unset($settings[$key]);
+
+        $this->update(['notification_settings' => $settings]);
+
+        return true;
     }
 
     public function services(): HasMany
