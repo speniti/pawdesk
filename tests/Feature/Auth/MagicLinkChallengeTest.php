@@ -6,6 +6,7 @@ use App\Filament\Pages\Auth\MagicLinkConfirmation;
 use App\Models\User;
 use App\Services\MagicLinkService;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\TextInput;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
@@ -245,4 +246,23 @@ test('an identity carrying a foreign token cannot complete the challenge', funct
     assertGuest();
     expect(app(MagicLinkService::class)->isValid($token))->toBeTrue()
         ->and(app(MagicLinkService::class)->isValid($otherToken))->toBeTrue();
+});
+
+test('every otp digit caps input at one character (#184, parity with SessionStepUp)', function () {
+    ['user' => $user] = challengeUser();
+    $token = issueToken($user);
+
+    $component = Livewire::test(MagicLinkConfirmation::class, ['token' => $token])->instance();
+
+    assert($component instanceof MagicLinkConfirmation);
+
+    $schema = $component->getSchema('challengeForm');
+
+    foreach (range(0, 5) as $index) {
+        $digit = $schema->getComponent("app.digits.{$index}");
+
+        assert($digit instanceof TextInput);
+
+        expect($digit->getMaxLength())->toBe(1);
+    }
 });
