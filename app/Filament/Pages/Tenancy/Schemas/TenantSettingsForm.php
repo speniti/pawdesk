@@ -275,8 +275,10 @@ class TenantSettingsForm
             // L'indicatore legge il RECORD DB, non lo stato del campo: non si
             // accende mentre si digita — mentirebbe finché il save non
             // riesce. Il campo resta vuoto anche da configurato: è onesto.
-            ->suffixIcon(fn (): Heroicon => self::credentialIsConfigured($credentialKey) ? Heroicon::OutlinedCheckBadge : Heroicon::OutlinedKey)
-            ->suffixIconColor(fn (): string => self::credentialIsConfigured($credentialKey) ? 'success' : 'gray')
+            // PREFIX (richiesta titolare 05/12/2026): lo stato a sinistra si
+            // riconosce prima della lettura; il cestino resta suffix.
+            ->prefixIcon(fn (): Heroicon => self::credentialIsConfigured($credentialKey) ? Heroicon::OutlinedCheckBadge : Heroicon::OutlinedKey)
+            ->prefixIconColor(fn (): string => self::credentialIsConfigured($credentialKey) ? 'success' : 'gray')
             ->hint(fn (): string => self::credentialIsConfigured($credentialKey)
                 ? $hintConfigured
                 : $hintUnconfigured);

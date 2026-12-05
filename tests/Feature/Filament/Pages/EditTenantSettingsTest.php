@@ -544,10 +544,10 @@ describe('credential status indicators (#161 ux)', function () {
 
         assert($vonageSecret instanceof TextInput);
 
-        expect($mailgun->getSuffixIcon())->toBe(Heroicon::OutlinedCheckBadge)
-            ->and($mailgun->getSuffixIconColor())->toBe('success')
-            ->and($vonageKey->getSuffixIcon())->toBe(Heroicon::OutlinedCheckBadge)
-            ->and($vonageSecret->getSuffixIcon())->toBe(Heroicon::OutlinedCheckBadge);
+        expect($mailgun->getPrefixIcon())->toBe(Heroicon::OutlinedCheckBadge)
+            ->and($mailgun->getPrefixIconColor())->toBe('success')
+            ->and($vonageKey->getPrefixIcon())->toBe(Heroicon::OutlinedCheckBadge)
+            ->and($vonageSecret->getPrefixIcon())->toBe(Heroicon::OutlinedCheckBadge);
 
         $resetActions = array_values($mailgun->getSuffixActions());
 
@@ -583,10 +583,10 @@ describe('credential status indicators (#161 ux)', function () {
         // cestino sparisce nel medesimo roundtrip in cui la credenziale
         // viene rimossa (le action cachate al boot sopravvivrebbero al
         // re-render, a differenza delle closure hint/description).
-        expect($mailgun->getSuffixIcon())->toBe(Heroicon::OutlinedKey)
-            ->and($mailgun->getSuffixIconColor())->toBe('gray')
+        expect($mailgun->getPrefixIcon())->toBe(Heroicon::OutlinedKey)
+            ->and($mailgun->getPrefixIconColor())->toBe('gray')
             ->and($mailgunReset->isVisible())->toBeFalse()
-            ->and($vonageKey->getSuffixIcon())->toBe(Heroicon::OutlinedKey);
+            ->and($vonageKey->getPrefixIcon())->toBe(Heroicon::OutlinedKey);
     });
 
     test('the section descriptions reflect the configuration status', function () {
