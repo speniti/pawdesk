@@ -69,6 +69,18 @@ class UsersTable
                     self::configureEditAction(EditAction::make()
                         ->modalWidth(Width::Small)),
 
+                    // Rischio accettato #182 (scelta titolare 05/12/2026):
+                    // nessuno step-up TOTP su questa action. La capability
+                    // "riemettere un magic link verso la mailbox di un Admin
+                    // esistente" è già disponibile a chiunque, ANONIMO, dal
+                    // login pubblico (Login::authenticate usa lo stesso
+                    // MagicLinkService): rubare una sessione non è un
+                    // prerequisite utile, la mailbox è il fattore di possesso
+                    // implicito dell'intero modello magic-link (unico metodo
+                    // di login dell'app). Lo step-up bloccherebbe solo la via
+                    // autenticata, non l'attacco. Detection: la
+                    // MagicLinkNotification stessa arriva al target su entrambi
+                    // i canali — una notifica dedicata sarebbe ridondante.
                     Action::make('sendAccessLink')
                         ->label('Invia link di accesso')
                         ->icon(Heroicon::OutlinedEnvelope)
