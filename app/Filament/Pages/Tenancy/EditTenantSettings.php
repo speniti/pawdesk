@@ -36,7 +36,7 @@ class EditTenantSettings extends EditTenantProfile
         // non riempire i path è l'unica via per non far uscire il valore dal
         // server. Il campo è dehydrated(filled): il re-inserimento salva, il
         // blank ripristina dal DB in mutateFormDataBeforeSave.
-        foreach (TenantSettingsForm::CREDENTIAL_KEYS_KEPT_WHEN_BLANK as $credentialKey) {
+        foreach (Tenant::NOTIFICATION_CREDENTIAL_KEYS as $credentialKey) {
             unset($data['notification_settings'][$credentialKey]);
         }
 
@@ -73,7 +73,7 @@ class EditTenantSettings extends EditTenantProfile
 
         $data['notification_settings'] ??= [];
 
-        foreach (TenantSettingsForm::CREDENTIAL_KEYS_KEPT_WHEN_BLANK as $credentialKey) {
+        foreach (Tenant::NOTIFICATION_CREDENTIAL_KEYS as $credentialKey) {
             if (filled($data['notification_settings'][$credentialKey] ?? null)) {
                 continue;
             }

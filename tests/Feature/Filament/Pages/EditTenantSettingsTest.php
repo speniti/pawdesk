@@ -5,7 +5,10 @@ declare(strict_types=1);
 use App\Filament\Pages\Tenancy\EditTenantSettings;
 use App\Models\Tenant;
 use App\Models\User;
+use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification as FilamentNotification;
+use Filament\Support\Icons\Heroicon;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -503,5 +506,173 @@ describe('api keys confidentiality (#161, review security s1)', function () {
             ->and($settings['vonage_api_key'])->toBe('vonage-nel-db')
             ->and($settings['vonage_api_secret'])->toBe('segreto-nel-db')
             ->and($settings['mailgun_domain'])->toBe('nuovo.example.com');
+    });
+});
+
+describe('credential status indicators (#161 ux)', function () {
+    // Il campo vuoto non distingueva "non configurato" da "configurato ma
+    // nascosto per sicurezza" (iterazione titolare 05/12/2026): l'indicatore
+    // legge il RECORD DB (non lo stato del campo — non deve accendersi
+    // mentre si digita, mentirebbe finché il save non riesce) e il reset è
+    // contestuale al campo con conferma.
+    test('configured credentials show the check indicator and the reset action', function () {
+        $this->tenant->update([
+            'notification_settings' => [
+                'mailgun_api_key' => 'chiave-mailgun',
+                'vonage_api_key' => 'chiave-vonage',
+                'vonage_api_secret' => 'segreto-vonage',
+            ],
+        ]);
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        $component = Livewire::test(EditTenantSettings::class)->instance();
+
+        assert($component instanceof EditTenantSettings);
+
+        $schema = $component->getSchema('form');
+
+        $mailgun = $schema->getComponent('notification_settings.mailgun_api_key');
+
+        assert($mailgun instanceof TextInput);
+
+        $vonageKey = $schema->getComponent('notification_settings.vonage_api_key');
+
+        assert($vonageKey instanceof TextInput);
+
+        $vonageSecret = $schema->getComponent('notification_settings.vonage_api_secret');
+
+        assert($vonageSecret instanceof TextInput);
+
+        expect($mailgun->getSuffixIcon())->toBe(Heroicon::OutlinedCheckBadge)
+            ->and($mailgun->getSuffixIconColor())->toBe('success')
+            ->and($vonageKey->getSuffixIcon())->toBe(Heroicon::OutlinedCheckBadge)
+            ->and($vonageSecret->getSuffixIcon())->toBe(Heroicon::OutlinedCheckBadge);
+
+        $resetActions = array_values($mailgun->getSuffixActions());
+
+        expect($resetActions)->toHaveCount(1)
+            ->and($resetActions[0]->getName())->toBe('resetMailgunApiKey')
+            ->and($resetActions[0]->getLabel())->toBe('Rimuovi API Key Mailgun salvata')
+            ->and($resetActions[0]->isVisible())->toBeTrue();
+    });
+
+    test('unconfigured credentials show the gray key indicator without reset', function () {
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        $component = Livewire::test(EditTenantSettings::class)->instance();
+
+        assert($component instanceof EditTenantSettings);
+
+        $schema = $component->getSchema('form');
+
+        $mailgun = $schema->getComponent('notification_settings.mailgun_api_key');
+
+        assert($mailgun instanceof TextInput);
+
+        $vonageKey = $schema->getComponent('notification_settings.vonage_api_key');
+
+        assert($vonageKey instanceof TextInput);
+
+        $mailgunReset = array_values($mailgun->getSuffixActions())[0] ?? null;
+
+        assert($mailgunReset instanceof Action);
+
+        // Il reset è sempre in cache ma NASCOSTO a render quando non c'è
+        // nulla da rimuovere: visible() è rivalutata a ogni render — il
+        // cestino sparisce nel medesimo roundtrip in cui la credenziale
+        // viene rimossa (le action cachate al boot sopravvivrebbero al
+        // re-render, a differenza delle closure hint/description).
+        expect($mailgun->getSuffixIcon())->toBe(Heroicon::OutlinedKey)
+            ->and($mailgun->getSuffixIconColor())->toBe('gray')
+            ->and($mailgunReset->isVisible())->toBeFalse()
+            ->and($vonageKey->getSuffixIcon())->toBe(Heroicon::OutlinedKey);
+    });
+
+    test('the section descriptions reflect the configuration status', function () {
+        $this->tenant->update([
+            'notification_settings' => [
+                'mailgun_api_key' => 'chiave-mailgun',
+                'vonage_api_key' => 'chiave-vonage',
+                'vonage_api_secret' => 'segreto-vonage',
+            ],
+        ]);
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        Livewire::test(EditTenantSettings::class)
+            ->assertSee('Credenziali configurate.')
+            ->assertDontSee('Da configurare.');
+    });
+
+    test('the section descriptions ask for configuration when credentials are missing', function () {
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        Livewire::test(EditTenantSettings::class)
+            ->assertSee('Da configurare.')
+            ->assertDontSee('Credenziali configurate.');
+    });
+
+    test('the reset action removes the stored credential and keeps the others', function () {
+        $this->tenant->update([
+            'notification_settings' => [
+                'mailgun_api_key' => 'k-mailgun',
+                'mailgun_domain' => 'mg.example.com',
+                'vonage_api_key' => 'k-vonage',
+            ],
+        ]);
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        $component = Livewire::test(EditTenantSettings::class)->instance();
+
+        assert($component instanceof EditTenantSettings);
+
+        // Mount in-memory nel contesto del campo ospite (precedente #178).
+        $component->mountAction('resetMailgunApiKey', [], ['schemaComponent' => 'form.notification_settings.mailgun_api_key']);
+        $component->callMountedAction();
+
+        $settings = $this->tenant->refresh()->notification_settings;
+
+        expect($settings)->not->toHaveKey('mailgun_api_key')
+            ->and($settings['mailgun_domain'])->toBe('mg.example.com')
+            ->and($settings['vonage_api_key'])->toBe('k-vonage');
+
+        FilamentNotification::assertNotified('Credenziale rimossa');
+    });
+
+    test('the credential reset refuses when the credential is already gone', function () {
+        // Reset concorrente: un altro admin ha già rimosso la chiave tra il
+        // mount e il submit. Linea 1: il pipeline Livewire rivaluta la
+        // visibilità dell'action alla call e abortisce (l'action esiste solo
+        // build-time quando configurata). Linea 2: il contratto del modello —
+        // removeNotificationCredential rilegge il DB e rifiuta senza
+        // scrivere stato stale (precedente revokeOneByHashFor, review
+        // test-automator #161 I2).
+        $this->tenant->update([
+            'notification_settings' => [
+                'mailgun_domain' => 'mg.example.com',
+            ],
+        ]);
+
+        expect($this->tenant->removeNotificationCredential('mailgun_api_key'))->toBeFalse()
+            ->and($this->tenant->refresh()->notification_settings)->toBe(['mailgun_domain' => 'mg.example.com'])
+            ->and($this->tenant->removeNotificationCredential('mailgun_domain'))->toBeFalse();
+    });
+
+    test('the credential reset removes only the target key', function () {
+        $this->tenant->update([
+            'notification_settings' => [
+                'mailgun_api_key' => 'k-mailgun',
+                'mailgun_domain' => 'mg.example.com',
+                'vonage_api_key' => 'k-vonage',
+            ],
+        ]);
+
+        expect($this->tenant->removeNotificationCredential('mailgun_api_key'))->toBeTrue()
+            ->and($this->tenant->refresh()->notification_settings)->toBe([
+                'mailgun_domain' => 'mg.example.com',
+                'vonage_api_key' => 'k-vonage',
+            ]);
     });
 });
