@@ -17,6 +17,10 @@ use Illuminate\Notifications\Notification;
  * Delivers the tenant's GDPR privacy notice to a customer by email. The
  * email carries a link to the notice document, so it always goes out on
  * the mail channel regardless of the customer's preferred channel.
+ *
+ * Sync-by-design (#183): single send per request and the action's UI
+ * feedback ("Informativa privacy inviata") reports the actual send
+ * outcome — queueing would decouple the claim from the fact.
  */
 final class PrivacyPolicyNotification extends Notification implements TenantNotification
 {

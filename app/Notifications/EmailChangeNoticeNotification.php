@@ -17,6 +17,9 @@ use Illuminate\Notifications\Notification;
  * called it "the cheapest control that converts the warning into an
  * effective defence" — until the link sent to the new address is confirmed,
  * nothing changes, and the owner can now undo the request themselves.
+ *
+ * Sync-by-design (#183): this IS the defence signal of the change — it
+ * must leave in-request, not on a queue that can stall or be delayed.
  */
 class EmailChangeNoticeNotification extends Notification
 {

@@ -13,6 +13,9 @@ use Illuminate\Notifications\Notification;
  * The confirmation magic link sent to the NEW address when an email change
  * is requested. Confirming the link proves possession of the new address
  * and applies the change.
+ *
+ * Sync-by-design (#183): the change flow dispatches both signals
+ * in-request, so the defence window opens immediately.
  */
 class EmailChangeConfirmationNotification extends Notification
 {
