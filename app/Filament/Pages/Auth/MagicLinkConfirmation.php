@@ -90,10 +90,19 @@ class MagicLinkConfirmation extends SimplePage
         // wire:model sincronizza OGNI casella con il canale collaudato.
         // Gli id deterministici evitano selettori DOM fragili.
         $digitField = function (int $index) use ($user): TextInput {
+            // maxLength(1) su OGNI cifra (#184, parity con SessionStepUp):
+            // questa pagina è PRE-AUTH — un client col solo token può
+            // sincronizzare stringhe arbitrarie nei digits 1-5 via update
+            // Livewire. Nessun impatto auth (il codice assemblato deve
+            // comunque coincidere col TOTP), ma la regola server-side è
+            // indurimento gratis. Compatibile col paste: il handler Alpine
+            // distribuisce già una cifra per cella via JS (non toccato da
+            // maxLength).
             $digit = TextInput::make("digits.{$index}")
                 ->validationAttribute('codice di verifica')
                 ->hiddenLabel()
                 ->autofocus($index === 0)
+                ->maxLength(1)
                 ->extraInputAttributes([
                     'id' => 'otp-digit-'.$index,
                     'data-index' => (string) $index,
@@ -128,8 +137,7 @@ class MagicLinkConfirmation extends SimplePage
 
                             $fail('Il codice non è valido. Riprova.');
                         };
-                    })
-                    ->maxLength(1);
+                    });
             }
 
             return $digit;
