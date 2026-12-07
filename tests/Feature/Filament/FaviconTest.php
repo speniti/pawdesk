@@ -26,3 +26,31 @@ test('the panel layout declares the brand favicon', function () {
     // statici non passano dall'app, quindi niente asserzione HTTP).
     expect(File::exists(public_path('favicon.svg')))->toBeTrue();
 });
+
+test('safari and ios get png fallback favicons', function () {
+    User::factory()->admin()->create();
+
+    get('/login')
+        ->assertOk()
+        ->assertSee(
+            '<link rel="alternate icon" type="image/png" sizes="32x32" href="'.asset('favicon-32.png').'" />',
+            false,
+        )
+        ->assertSee(
+            '<link rel="apple-touch-icon" href="'.asset('apple-touch-icon.png').'" />',
+            false,
+        );
+
+    // Stessa disciplina del test dell'SVG: i PNG devono esistere in public/
+    // con le dimensioni dichiarate (32 tab Safari, 180 standard Apple).
+    expect(File::exists(public_path('favicon-32.png')))->toBeTrue()
+        ->and(File::exists(public_path('apple-touch-icon.png')))->toBeTrue();
+
+    [$width32, $height32] = getimagesize(public_path('favicon-32.png'));
+    [$widthApple, $heightApple] = getimagesize(public_path('apple-touch-icon.png'));
+
+    expect($width32)->toBe(32)
+        ->and($height32)->toBe(32)
+        ->and($widthApple)->toBe(180)
+        ->and($heightApple)->toBe(180);
+});

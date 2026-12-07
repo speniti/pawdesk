@@ -23,6 +23,7 @@ use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -42,6 +43,14 @@ class PawDeskProvider extends PanelProvider
             // Closure: l'asset va risolto a runtime, non alla registrazione
             // del panel (asset() a boot userebbe l'URL della request in corso).
             ->favicon(fn (): string => asset('favicon.svg'))
+            // Safari/WebKit non renderizza l'SVG nel ->favicon() (lo usa solo
+            // come mask-icon per le tab pinnate) e iOS richiede un PNG per la
+            // home screen (#195): fallback PNG generati dallo stesso SVG.
+            // Chrome/Firefox/Edge continuano a preferire il rel="icon" SVG.
+            ->renderHook(
+                PanelsRenderHook::HEAD_START,
+                fn (): string => '<link rel="alternate icon" type="image/png" sizes="32x32" href="'.asset('favicon-32.png').'" /><link rel="apple-touch-icon" href="'.asset('apple-touch-icon.png').'" />',
+            )
             ->login(Login::class)
             ->registration(RegisterFirstAdmin::class)
             ->profile(Profile::class)
