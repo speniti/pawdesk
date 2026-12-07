@@ -39,6 +39,9 @@ class PawDeskProvider extends PanelProvider
             ->id('pawdesk')
             ->default()
             ->viteTheme('resources/css/filament/pawdesk/theme.css')
+            // Closure: l'asset va risolto a runtime, non alla registrazione
+            // del panel (asset() a boot userebbe l'URL della request in corso).
+            ->favicon(fn (): string => asset('favicon.svg'))
             ->login(Login::class)
             ->registration(RegisterFirstAdmin::class)
             ->profile(Profile::class)

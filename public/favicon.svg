@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+    <!-- PawDesk: zampa stilizzata — amber 500, shade più luminosa della 600
+         usata dal chrome del panel per restare leggibile sulle tab scure -->
+    <g fill="#f59e0b">
+        <ellipse cx="32" cy="43" rx="12.5" ry="10.5"/>
+        <ellipse cx="13.5" cy="30" rx="5.5" ry="7.5" transform="rotate(-18 13.5 30)"/>
+        <ellipse cx="24" cy="20.5" rx="6" ry="8" transform="rotate(-10 24 20.5)"/>
+        <ellipse cx="40" cy="20.5" rx="6" ry="8" transform="rotate(10 40 20.5)"/>
+        <ellipse cx="50.5" cy="30" rx="5.5" ry="7.5" transform="rotate(18 50.5 30)"/>
+    </g>
+</svg>
