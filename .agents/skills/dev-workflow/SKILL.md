@@ -5,7 +5,7 @@ description: "Development process for this repository: issue-driven GitHub flow 
 
 # Development workflow
 
-pawdesk runs an extended GitHub flow. Every change is tracked by a GitHub issue, built on its own branch, reviewed by a fixed panel of reviewer agents, and lands on `main` via a pull request. Nothing reaches `main` directly, and nothing is merged without an explicit request from the user.
+pawdesk runs an extended GitHub flow. Every change is tracked by a GitHub issue, built on its own branch, reviewed by a fixed panel of reviewer agents, and lands on `main` via a pull request. No change lands on `main` except through a PR — that is a rule of this workflow, not a GitHub branch protection — and nothing is merged without an explicit request from the user.
 
 ```text
 issue → branch → TDD implementation → review panel → fix round → scoped re-review → PR
@@ -42,7 +42,7 @@ git switch -c <type>/<issue-number>-<slug>   # fix/78-appointment-state-machine
 
 TDD for every behavior/logic change: write the failing test first (red → green → refactor). Pure copy, styling, and layout-only changes don't require new tests.
 
-- Read the `laravel-best-practices` and `testing-best-practices` skills before writing code or tests in those domains. Run `vendor/bin/pint --dirty --format agent` before finishing.
+- Read the `laravel-best-practices` and `testing-best-practices` skills before writing code or tests in those domains. Run `vendor/bin/pint --dirty --format agent` **before committing the phase's work** — `--dirty` only covers files with uncommitted changes, so after a commit it checks nothing.
 - **Flexible execution** — choose by task size, not ceremony:
   - main agent directly for small, circumscribed tasks;
   - implementer subagent with a written brief (template in `references/briefs.md`) for large features, or when the user asks for it.
@@ -59,6 +59,8 @@ Never open a PR without a panel review. Launch the reviewers **in parallel** (si
 | Documentation only | `code-reviewer` |
 | CI / GitHub Actions only | `code-reviewer` + `security-engineer` |
 
+Mixed or borderline changes take the **widest panel** among the matching rows: any production code or test in the diff → full quadriglia.
+
 Panel rules:
 
 - Every brief must include the diff scope (commits, files touched), the issue link, and **2–4 focus questions specific to this diff**. A review without diff-specific questions is a rubber stamp.
@@ -72,6 +74,7 @@ Panel rules:
 - Minor findings alone don't trigger a fix round. Fold in the cheap ones if they share files with the bundle; list the rest.
 - Findings that need a design decision → ask the user, record the ruling. Findings out of the issue's scope → open a follow-up issue now, so the PR can link it.
 - Rulings taken in Phase 1 are binding here: don't re-litigate them in the fix.
+- Execution follows Phase 3's flexibility: main agent directly for small bundles; implementer subagent with the fix-round brief (`references/briefs.md`) when the bundle is large.
 
 ## Phase 6 — Scoped re-review
 
@@ -86,11 +89,12 @@ Clean re-review → proceed to the PR. Not clean → repeat Phase 5 with the res
 
 1. **Follow-up issues first**: open all follow-up issues before the PR, so the body can link them.
 2. Title: conventional commit, subject in Italian, issue number: `fix: soggetto della modifica (#78)`.
-3. **Labels — two kinds, both required:**
-   - **Release Drafter label**. This repo drafts release notes from PR labels (`.github/release-drafter.yml`). Every PR must carry at least one of:
-     `bug` → patch, *Bug Fixes* · `enhancement` → minor, *New Features* · `documentation` → patch, *Documentation* · `breaking changes` → major.
-     The autolabeler infers these from title prefixes (`fix:`→bug, `feat:`→enhancement, `docs:`→documentation), but `chore:`, `refactor:`, `perf:`, `build:` match nothing — those PRs would land in no release section. So set the label explicitly with `gh pr edit --add-label`, choosing consciously: defect fix → `bug`; new capability or behavior change → `enhancement`; docs → `documentation`; breaking change → `breaking changes` (also flag it in the body).
-   - **Area label(s)** mirrored from the issue (`security`, `tests`, `gdpr`, …) so filtering works across issues and PRs. Priority labels belong to the issue, not the PR.
+3. **Labels — by kind of change:**
+   - **Release Drafter label, for user-visible changes.** This repo drafts release notes from PR labels (`.github/release-drafter.yml`). If the change affects users, the PR must carry one of:
+     `bug` → patch, *Bug Fixes* · `enhancement` → minor, *New Features* · `documentation` → patch, *Documentation* · `breaking changes` → major (also flag it in the body).
+     The autolabeler infers these from titles (`fix:`/`bug:`→bug, `feat:`/`feature:`→enhancement, `docs:`→documentation, and `breaking changes` anywhere in the title), but don't rely on it: set the label explicitly with `gh pr edit --add-label`, choosing consciously — defect fix → `bug`; new capability or behavior change → `enhancement`; docs → `documentation`.
+   - **Purely internal PRs** (refactor, chore, perf, tests-only — no user-visible change) carry **no** release-drafter label: landing in no release section is the truthful outcome. Forcing `bug` or `enhancement` onto them would misfile them in the notes and force a wrong version bump.
+   - **Area label(s)** mirrored from the issue (`security`, `tests`, `gdpr`, …) on every PR, internal or not, so filtering works across issues and PRs. Priority labels belong to the issue, not the PR.
 4. Body in Italian, sections: **Problema** (link the issue), **Soluzione**, **Test** (suite numbers and what's covered), **Review** (panel verdicts → fix round → re-review outcome), **Limitazioni / follow-up** (known limitations + links to follow-up issues). End with `Closes #N`.
 5. Push the branch, open the PR — and **stop**: merging happens only on explicit user request.
 
@@ -101,6 +105,6 @@ Clean re-review → proceed to the PR. Not clean → repeat Phase 5 with the res
 - [ ] TDD red → green; `pint` clean; suite green
 - [ ] Panel briefed per diff, launched in parallel; verdicts consolidated
 - [ ] Critical/Important → single fix round; follow-up issues opened
-- [ ] Scoped re-review clean (all ADDRESSED, no regressions)
-- [ ] PR: `type: subject (#N)` + release-drafter label + area labels + body with Problema/Soluzione/Test/Review/Limitazioni + `Closes #N`
+- [ ] If a fix round happened: scoped re-review clean (all ADDRESSED, no regressions)
+- [ ] PR: `type: subject (#N)` + release-drafter label (none if purely internal) + area labels + body with Problema/Soluzione/Test/Review/Limitazioni + `Closes #N`
 - [ ] No merge without an explicit request
