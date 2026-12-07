@@ -10,7 +10,7 @@ inputs:
   php-extensions:
     description: The PHP extensions you want to install.
     required: false
-    default: intl, bcmath, curl, dom, pcntl, mbstring, zip, xml
+    default: intl, bcmath, curl, dom, gd, pcntl, mbstring, zip, xml
 
   coverage:
     description: The coverage driver to use.

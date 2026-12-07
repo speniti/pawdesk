@@ -21,6 +21,7 @@
         "symfony/mailgun-mailer": "^8.1"
     },
     "require-dev": {
+        "ext-gd": "*",
         "fakerphp/faker": "^1",
         "larastan/larastan": "^3.9",
         "laravel/boost": "^2",
