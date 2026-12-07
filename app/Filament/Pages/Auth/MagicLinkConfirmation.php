@@ -109,12 +109,12 @@ class MagicLinkConfirmation extends SimplePage
                     'inputmode' => 'numeric',
                     'autocomplete' => $index === 0 ? 'one-time-code' : 'off',
                     'aria-label' => 'Codice della tua app authenticator, cifra '.($index + 1).' di 6',
-                    'class' => 'text-center text-lg font-mono',
+                    'class' => 'text-center text-lg font-mono p-0 h-11',
                     // Gli handler Alpine usano SOLO apici singoli JS: gli
                     // attributi extra non vengono escapati dal vendor e un
                     // doppiapice chiuderebbe l'attributo HTML (debug
                     // 01/12/2026: JS leakage nel DOM, #76).
-                    'x-on:input' => 'const code = $el.value.replace(/\\D/g, \'\').slice(0, 6); if (code.length > 1) { code.split(\'\').forEach((char, position) => { const input = document.getElementById(\'otp-digit-\' + position); if (input) { input.value = char; input.dispatchEvent(new Event(\'input\', { bubbles: true })); } }); document.getElementById(\'otp-digit-\' + (code.length - 1))?.focus(); } else if ($el.value) { document.getElementById(\'otp-digit-\' + (Number($el.dataset.index) + 1))?.focus(); }',
+                    'x-on:input' => 'const code = $el.value.replace(/\\D/g, \'\').slice(0, 6); if (code.length > 1) { code.split(\'\').forEach((char, position) => { const input = document.getElementById(\'otp-digit-\' + position); if (input) { input.value = char; input.dispatchEvent(new Event(\'input\', { bubbles: true })); } }); document.getElementById(\'otp-digit-\' + (code.length - 1))?.focus(); } else if ($el.value) { document.getElementById(\'otp-digit-\' + (Number($el.dataset.index) + 1))?.focus(); }; const otpForm = $el.closest(\'form\'); if (otpForm) { clearTimeout(window.__otpAutoSubmitT); window.__otpAutoSubmitT = setTimeout(() => { const all = [0,1,2,3,4,5].every(i => (document.getElementById(\'otp-digit-\' + i) || {}).value); if (! all) { delete otpForm.dataset.otpAutoSubmitted; return; } if (otpForm.dataset.otpAutoSubmitted) return; otpForm.dataset.otpAutoSubmitted = \'1\'; otpForm.requestSubmit(); }, 60); }',
                     'x-on:keydown.backspace' => 'if (! $el.value) document.getElementById(\'otp-digit-\' + (Number($el.dataset.index) - 1))?.focus()',
                 ]);
 
@@ -155,7 +155,7 @@ class MagicLinkConfirmation extends SimplePage
                         ->weight(FontWeight::Medium),
                     Grid::make(6)
                         ->schema(collect(range(0, 5))->map(fn (int $index): TextInput => $digitField($index))->all())
-                        ->extraAttributes(['class' => 'otp-code-grid max-w-72'])
+                        ->extraAttributes(['class' => 'otp-code-grid max-w-90'])
                         ->columnSpan('full'),
                     Actions::make([
                         // Toggle del modo recovery: mutation diretta del data
