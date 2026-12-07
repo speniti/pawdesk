@@ -46,6 +46,9 @@ test('safari and ios get png fallback favicons', function () {
     expect(File::exists(public_path('favicon-32.png')))->toBeTrue()
         ->and(File::exists(public_path('apple-touch-icon.png')))->toBeTrue();
 
+    expect(getimagesize(public_path('favicon-32.png')))->toBeArray()
+        ->and(getimagesize(public_path('apple-touch-icon.png')))->toBeArray();
+
     [$width32, $height32] = getimagesize(public_path('favicon-32.png'));
     [$widthApple, $heightApple] = getimagesize(public_path('apple-touch-icon.png'));
 
@@ -53,4 +56,21 @@ test('safari and ios get png fallback favicons', function () {
         ->and($height32)->toBe(32)
         ->and($widthApple)->toBe(180)
         ->and($heightApple)->toBe(180);
+
+    // Canarino sui pixel d'angolo (GD: alpha 127 = trasparente, 0 = opaco):
+    // la tab Safari deve mostrare la sola zampa, senza quadrato bianco in
+    // dark mode, quindi favicon-32 è trasparente negli angoli; apple-touch
+    // è opaco sul grigio-950 della ruling (iOS composita su nero se trova
+    // trasparenza — esplicito > implicito).
+    $image32 = imagecreatefrompng(public_path('favicon-32.png'));
+    $imageApple = imagecreatefrompng(public_path('apple-touch-icon.png'));
+
+    $corner32 = imagecolorsforindex($image32, imagecolorat($image32, 0, 0));
+    $cornerApple = imagecolorsforindex($imageApple, imagecolorat($imageApple, 0, 0));
+
+    expect($corner32['alpha'])->toBe(127)
+        ->and($cornerApple['alpha'])->toBe(0)
+        ->and($cornerApple['red'])->toBe(3)
+        ->and($cornerApple['green'])->toBe(7)
+        ->and($cornerApple['blue'])->toBe(18);
 });
