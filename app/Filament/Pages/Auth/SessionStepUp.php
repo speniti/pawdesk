@@ -104,7 +104,7 @@ class SessionStepUp extends SimplePage
                     'inputmode' => 'numeric',
                     'autocomplete' => $index === 0 ? 'one-time-code' : 'off',
                     'aria-label' => 'Codice della tua app authenticator, cifra '.($index + 1).' di 6',
-                    'class' => 'text-center text-lg font-mono',
+                    'class' => 'text-center text-lg font-mono p-0 h-11',
                     // Solo apici singoli JS: gli attributi extra non vengono
                     // escapati dal vendor (#76).
                     'x-on:input' => 'const code = $el.value.replace(/\\D/g, \'\').slice(0, 6); if (code.length > 1) { code.split(\'\').forEach((char, position) => { const input = document.getElementById(\'otp-digit-\' + position); if (input) { input.value = char; input.dispatchEvent(new Event(\'input\', { bubbles: true })); } }); document.getElementById(\'otp-digit-\' + (code.length - 1))?.focus(); } else if ($el.value) { document.getElementById(\'otp-digit-\' + (Number($el.dataset.index) + 1))?.focus(); }',
@@ -156,7 +156,7 @@ class SessionStepUp extends SimplePage
                         ->weight(FontWeight::Medium),
                     Grid::make(6)
                         ->schema(collect(range(0, 5))->map(fn (int $index): TextInput => $digitField($index))->all())
-                        ->extraAttributes(['class' => 'otp-code-grid max-w-72'])
+                        ->extraAttributes(['class' => 'otp-code-grid max-w-90'])
                         ->columnSpan('full'),
                     Actions::make([
                         Action::make('useRecoveryCode')

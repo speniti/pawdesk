@@ -109,7 +109,7 @@ class MagicLinkConfirmation extends SimplePage
                     'inputmode' => 'numeric',
                     'autocomplete' => $index === 0 ? 'one-time-code' : 'off',
                     'aria-label' => 'Codice della tua app authenticator, cifra '.($index + 1).' di 6',
-                    'class' => 'text-center text-lg font-mono',
+                    'class' => 'text-center text-lg font-mono p-0 h-11',
                     // Gli handler Alpine usano SOLO apici singoli JS: gli
                     // attributi extra non vengono escapati dal vendor e un
                     // doppiapice chiuderebbe l'attributo HTML (debug
@@ -155,7 +155,7 @@ class MagicLinkConfirmation extends SimplePage
                         ->weight(FontWeight::Medium),
                     Grid::make(6)
                         ->schema(collect(range(0, 5))->map(fn (int $index): TextInput => $digitField($index))->all())
-                        ->extraAttributes(['class' => 'otp-code-grid max-w-72'])
+                        ->extraAttributes(['class' => 'otp-code-grid max-w-90'])
                         ->columnSpan('full'),
                     Actions::make([
                         // Toggle del modo recovery: mutation diretta del data
