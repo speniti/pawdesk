@@ -42,35 +42,63 @@ test('safari and ios get png fallback favicons', function () {
         );
 
     // Stessa disciplina del test dell'SVG: i PNG devono esistere in public/
-    // con le dimensioni dichiarate (32 tab Safari, 180 standard Apple).
-    expect(File::exists(public_path('favicon-32.png')))->toBeTrue()
-        ->and(File::exists(public_path('apple-touch-icon.png')))->toBeTrue();
+    // e rispettare le dimensioni e il formato dichiarati (32 tab Safari,
+    // 180 standard Apple).
+    expect(public_path('favicon-32.png'))->toBeFile()
+        ->and(public_path('apple-touch-icon.png'))->toBeFile();
 
-    expect(getimagesize(public_path('favicon-32.png')))->toBeArray()
-        ->and(getimagesize(public_path('apple-touch-icon.png')))->toBeArray();
+    $meta32 = getimagesize(public_path('favicon-32.png'));
+    $metaApple = getimagesize(public_path('apple-touch-icon.png'));
 
-    [$width32, $height32] = getimagesize(public_path('favicon-32.png'));
-    [$widthApple, $heightApple] = getimagesize(public_path('apple-touch-icon.png'));
+    expect($meta32)->toBeArray()
+        ->and($metaApple)->toBeArray();
+
+    [$width32, $height32, $type32] = $meta32;
+    [$widthApple, $heightApple, $typeApple] = $metaApple;
 
     expect($width32)->toBe(32)
         ->and($height32)->toBe(32)
+        ->and($type32)->toBe(IMAGETYPE_PNG)
         ->and($widthApple)->toBe(180)
-        ->and($heightApple)->toBe(180);
+        ->and($heightApple)->toBe(180)
+        ->and($typeApple)->toBe(IMAGETYPE_PNG);
 
-    // Canarino sui pixel d'angolo (GD: alpha 127 = trasparente, 0 = opaco):
-    // la tab Safari deve mostrare la sola zampa, senza quadrato bianco in
-    // dark mode, quindi favicon-32 è trasparente negli angoli; apple-touch
-    // è opaco sul grigio-950 della ruling (iOS composita su nero se trova
-    // trasparenza — esplicito > implicito).
+    // Canarini sui pixel (GD: alpha 127 = trasparente, 0 = opaco), su tutti
+    // e 4 gli angoli: qlmanage compone su bianco e flatta l'alpha, quindi
+    // favicon-32 deve essere trasparente agli angoli (nessun quadrato nelle
+    // tab Safari dark mode, review #195 I-1); iOS composita su nero le aree
+    // trasparenti, quindi apple-touch è opaco sul grigio-950 della ruling.
     $image32 = imagecreatefrompng(public_path('favicon-32.png'));
     $imageApple = imagecreatefrompng(public_path('apple-touch-icon.png'));
 
-    $corner32 = imagecolorsforindex($image32, imagecolorat($image32, 0, 0));
-    $cornerApple = imagecolorsforindex($imageApple, imagecolorat($imageApple, 0, 0));
+    $transparentCorners = 0;
+    foreach ([[0, 0], [31, 0], [0, 31], [31, 31]] as [$x, $y]) {
+        $transparentCorners += (int) (imagecolorsforindex($image32, imagecolorat($image32, $x, $y))['alpha'] === 127);
+    }
 
-    expect($corner32['alpha'])->toBe(127)
-        ->and($cornerApple['alpha'])->toBe(0)
-        ->and($cornerApple['red'])->toBe(3)
-        ->and($cornerApple['green'])->toBe(7)
-        ->and($cornerApple['blue'])->toBe(18);
+    $gray950Corners = 0;
+    foreach ([[0, 0], [179, 0], [0, 179], [179, 179]] as [$x, $y]) {
+        $corner = imagecolorsforindex($imageApple, imagecolorat($imageApple, $x, $y));
+        $gray950Corners += (int) ($corner['alpha'] === 0 && [$corner['red'], $corner['green'], $corner['blue']] === [3, 7, 18]);
+    }
+
+    // La rigenerazione non deve produrre un canvas vuoto: almeno un pixel
+    // amber (almeno metà opaco) in ciascun asset.
+    $containsAmber = function ($image, int $size): bool {
+        for ($x = 0; $x < $size; $x++) {
+            for ($y = 0; $y < $size; $y++) {
+                $pixel = imagecolorsforindex($image, imagecolorat($image, $x, $y));
+                if ($pixel['alpha'] < 64 && $pixel['red'] >= 200 && $pixel['green'] >= 100 && $pixel['blue'] <= 80) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    };
+
+    expect($transparentCorners)->toBe(4)
+        ->and($gray950Corners)->toBe(4)
+        ->and($containsAmber($image32, 32))->toBeTrue()
+        ->and($containsAmber($imageApple, 180))->toBeTrue();
 });

@@ -49,7 +49,8 @@ class PawDeskProvider extends PanelProvider
             // Chrome/Firefox/Edge continuano a preferire il rel="icon" SVG.
             ->renderHook(
                 PanelsRenderHook::HEAD_START,
-                fn (): string => '<link rel="alternate icon" type="image/png" sizes="32x32" href="'.asset('favicon-32.png').'" /><link rel="apple-touch-icon" href="'.asset('apple-touch-icon.png').'" />',
+                fn (): string => '<link rel="alternate icon" type="image/png" sizes="32x32" href="'.asset('favicon-32.png').'" />'
+                    .'<link rel="apple-touch-icon" href="'.asset('apple-touch-icon.png').'" />',
             )
             ->login(Login::class)
             ->registration(RegisterFirstAdmin::class)
