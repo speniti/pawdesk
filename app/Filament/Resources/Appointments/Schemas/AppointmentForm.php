@@ -6,6 +6,8 @@ namespace App\Filament\Resources\Appointments\Schemas;
 
 use App\Enums\AppointmentStatus;
 use App\Enums\Coat;
+use App\Filament\Resources\Customers\Schemas\CustomerForm;
+use App\Filament\Resources\Pets\Schemas\PetForm;
 use App\Models\Appointment;
 use App\Models\Customer;
 use App\Models\Pet;
@@ -14,6 +16,7 @@ use App\Models\Tenant;
 use App\Services\AppointmentPriceCalculator;
 use App\Support\Money;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -23,6 +26,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -43,10 +47,16 @@ class AppointmentForm
                             ->label('Cliente')
                             ->relationship('customer', 'first_name')
                             ->getOptionLabelFromRecordUsing(fn (Customer $record): string => $record->fullName)
-                            ->searchable(['first_name', 'last_name'])
+                            ->searchable(['first_name', 'last_name', 'email', 'phone'])
                             ->required()
                             ->live()
-                            ->preload(),
+                            ->preload()
+                            ->createOptionForm(array_values(CustomerForm::essentialComponents()))
+                            ->createOptionUsing(fn (array $data): int => self::createCustomer($data)->getKey())
+                            ->createOptionAction(fn (Action $action) => $action
+                                ->label('Nuovo cliente')
+                                ->modalHeading('Nuovo cliente')
+                                ->authorize('create', Customer::class)),
 
                         Select::make('pet_id')
                             ->label('Animale')
@@ -63,7 +73,13 @@ class AppointmentForm
                                 self::recalculateEndTime($set, $get);
                             })
                             ->partiallyRenderComponentsAfterStateUpdated(['end_time', 'price_summary'])
-                            ->saved(),
+                            ->saved()
+                            ->createOptionForm(array_values(PetForm::essentialComponents()))
+                            ->createOptionUsing(fn (array $data, Get $get): int => self::createPet($data, $get('customer_id'))->getKey())
+                            ->createOptionAction(fn (Action $action) => $action
+                                ->label('Nuovo pet')
+                                ->modalHeading('Nuovo pet')
+                                ->authorize('create', Pet::class)),
 
                         Select::make('user_id')
                             ->label('Toelettatore')
@@ -88,7 +104,8 @@ class AppointmentForm
                         DateTimePicker::make('end_time')
                             ->label('Fine')
                             ->seconds(false)
-                            ->disabled()
+                            ->disabled(fn (Get $get): bool => filled($get('services')))
+                            ->required(fn (Get $get): bool => blank($get('services')))
                             ->saved(),
                     ])
                     ->columns(2),
@@ -103,7 +120,8 @@ class AppointmentForm
                             ->rule(fn (?Appointment $record): Closure => self::statusTransitionRule($record))
                             ->default(AppointmentStatus::Requested)
                             ->saved()
-                            ->required(),
+                            ->required()
+                            ->hiddenOn('create'),
 
                         Select::make('services')
                             ->label('Servizi')
@@ -162,6 +180,65 @@ class AppointmentForm
             ->all();
     }
 
+    /**
+     * Create a customer from the inline creation form offered while booking.
+     * The tenant comes from the panel context, never from user input, and
+     * the creation fails closed without one. It is assigned outside of the
+     * fillable attributes on purpose: mass assignment must never control
+     * tenancy.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function createCustomer(array $data): Customer
+    {
+        /** @var Tenant|null $tenant */
+        $tenant = Filament::getTenant();
+
+        if ($tenant === null) {
+            throw new Halt;
+        }
+
+        $customer = new Customer($data);
+        $customer->tenant_id = $tenant->id;
+        $customer->save();
+
+        return $customer;
+    }
+
+    /**
+     * Create a pet for the customer selected in the appointment form. The
+     * customer must belong to the current tenant: a forged customer_id from
+     * another tenant fails closed, like every other lookup in this form.
+     * Tenancy is assigned outside of the fillable attributes on purpose:
+     * mass assignment must never control it.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function createPet(array $data, mixed $customerId): Pet
+    {
+        /** @var Tenant|null $tenant */
+        $tenant = Filament::getTenant();
+
+        if ($tenant === null || blank($customerId)) {
+            throw new Halt;
+        }
+
+        $customer = Customer::query()
+            ->where('tenant_id', $tenant->id)
+            ->find($customerId);
+
+        if ($customer === null) {
+            throw new Halt;
+        }
+
+        $pet = new Pet($data);
+        $pet->customer_id = $customer->id;
+        $pet->tenant_id = $tenant->id;
+        $pet->save();
+
+        return $pet;
+    }
+
     private static function pet($petId): ?Pet
     {
         if ($petId === null) {
@@ -184,9 +261,10 @@ class AppointmentForm
         $start = $get('start_time');
         $serviceIds = $get('services');
 
+        // Without services the end is not computable: keep the current value
+        // in the operator's hands (the field stays enabled and required)
+        // instead of clearing it, which the NOT NULL column would reject.
         if (! $start || empty($serviceIds)) {
-            $set('end_time', null);
-
             return;
         }
 

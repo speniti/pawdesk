@@ -17,6 +17,8 @@ class CustomerForm
 {
     public static function configure(Schema $schema): Schema
     {
+        $essentials = self::essentialComponents();
+
         return $schema
             ->columns(1)
             ->components([
@@ -24,39 +26,15 @@ class CustomerForm
                     ->columns(2)
                     ->icon(Heroicon::OutlinedUserCircle)
                     ->schema([
-                        TextInput::make('first_name')
-                            ->label('Nome')
-                            ->required()
-                            ->maxLength(255),
-
-                        TextInput::make('last_name')
-                            ->label('Cognome')
-                            ->required()
-                            ->maxLength(255),
+                        $essentials['first_name'],
+                        $essentials['last_name'],
                     ]),
 
                 Section::make('Recapiti')
                     ->icon(Heroicon::OutlinedIdentification)
                     ->schema([
-                        TextInput::make('email')
-                            ->label('Email')
-                            ->email()
-                            ->required()
-                            ->maxLength(255)
-                            ->unique(
-                                ignoreRecord: true,
-                                modifyRuleUsing: fn (Unique $rule) => $rule->where('tenant_id', Filament::getTenant()->getKey())
-                            ),
-
-                        TextInput::make('phone')
-                            ->label('Telefono')
-                            ->tel()
-                            ->required()
-                            ->maxLength(50)
-                            ->regex('/^\+[1-9]\d{6,14}$/')
-                            ->validationMessages([
-                                'regex' => 'Inserisci il numero in formato internazionale (E.164), es. +393331234567.',
-                            ]),
+                        $essentials['email'],
+                        $essentials['phone'],
 
                         Geocoder::make('address')
                             ->label('Indirizzo')
@@ -74,5 +52,47 @@ class CustomerForm
                             ->hiddenLabel(),
                     ]),
             ]);
+    }
+
+    /**
+     * The fields every customer must have. Shared by the full customer form
+     * and by the inline creation offered while booking an appointment, so
+     * the two surfaces can never drift apart.
+     *
+     * @return array<string, TextInput>
+     */
+    public static function essentialComponents(): array
+    {
+        return [
+            'first_name' => TextInput::make('first_name')
+                ->label('Nome')
+                ->required()
+                ->maxLength(255),
+
+            'last_name' => TextInput::make('last_name')
+                ->label('Cognome')
+                ->required()
+                ->maxLength(255),
+
+            'email' => TextInput::make('email')
+                ->label('Email')
+                ->email()
+                ->required()
+                ->maxLength(255)
+                ->unique(
+                    ignoreRecord: true,
+                    modifyRuleUsing: fn (Unique $rule) => $rule->where('tenant_id', Filament::getTenant()->getKey())
+                ),
+
+            'phone' => TextInput::make('phone')
+                ->label('Telefono')
+                ->tel()
+                ->required()
+                ->maxLength(50)
+                ->regex('/^\+[1-9]\d{6,14}$/')
+                ->validationMessages([
+                    'regex' => 'Inserisci il numero in formato internazionale (E.164), es. +393331234567.',
+                ]),
+        ];
     }
 }

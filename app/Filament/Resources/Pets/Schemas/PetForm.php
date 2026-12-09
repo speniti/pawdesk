@@ -21,6 +21,8 @@ class PetForm
 {
     public static function configure(Schema $schema): Schema
     {
+        $essentials = self::essentialComponents();
+
         return $schema
             ->columns(1)
             ->components([
@@ -35,10 +37,7 @@ class PetForm
                             ->preload()
                             ->required(),
 
-                        TextInput::make('name')
-                            ->label('Nome')
-                            ->required()
-                            ->maxLength(255),
+                        $essentials['name'],
 
                         DatePicker::make('date_of_birth')
                             ->label('Data di nascita')
@@ -49,25 +48,15 @@ class PetForm
                 Section::make('Caratteristiche fisiche')
                     ->icon(Heroicon::OutlinedSparkles)
                     ->schema([
-                        Select::make('species')
-                            ->label('Specie')
-                            ->options(Species::class)
-                            ->required(),
+                        $essentials['species'],
 
                         TextInput::make('breed')
                             ->label('Razza')
                             ->maxLength(255),
 
-                        Select::make('sex')
-                            ->label('Sesso')
-                            ->options(Gender::class)
-                            ->default(Gender::Unknown)
-                            ->required(),
+                        $essentials['sex'],
 
-                        Select::make('size')
-                            ->label('Taglia')
-                            ->options(Size::class)
-                            ->required(),
+                        $essentials['size'],
 
                         Select::make('coat')
                             ->label('Manto')
@@ -93,5 +82,38 @@ class PetForm
                             ->columnSpanFull(),
                     ]),
             ]);
+    }
+
+    /**
+     * The fields every pet must have. Shared by the full pet form and by the
+     * inline creation offered while booking an appointment, so the two
+     * surfaces can never drift apart.
+     *
+     * @return array<string, Select|TextInput>
+     */
+    public static function essentialComponents(): array
+    {
+        return [
+            'name' => TextInput::make('name')
+                ->label('Nome')
+                ->required()
+                ->maxLength(255),
+
+            'species' => Select::make('species')
+                ->label('Specie')
+                ->options(Species::class)
+                ->required(),
+
+            'sex' => Select::make('sex')
+                ->label('Sesso')
+                ->options(Gender::class)
+                ->default(Gender::Unknown)
+                ->required(),
+
+            'size' => Select::make('size')
+                ->label('Taglia')
+                ->options(Size::class)
+                ->required(),
+        ];
     }
 }

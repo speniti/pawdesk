@@ -125,7 +125,10 @@ class AppointmentCalendar extends Calendar
                 ->slideOver()
                 ->modalWidth(Width::ExtraLarge)
                 ->using(function (array $data, Model $record) {
-                    $serviceIds = $data['services'] ?? [];
+                    // A missing key must stay conservative (no sync), while an
+                    // empty list is the operator emptying the appointment and
+                    // must detach every service.
+                    $serviceIds = $data['services'] ?? null;
                     unset($data['services']);
 
                     // Defense in depth for the form validation: the status
@@ -168,7 +171,7 @@ class AppointmentCalendar extends Calendar
                             $this->assertLegalStatusTransition($locked, $data['status'] ?? null);
                         }
 
-                        if ($serviceIds && $record instanceof Appointment) {
+                        if (is_array($serviceIds) && $record instanceof Appointment) {
                             $this->syncServicesWithPivotData($record, $serviceIds, $pet);
                         }
 
