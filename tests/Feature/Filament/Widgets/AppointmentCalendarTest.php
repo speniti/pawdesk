@@ -348,7 +348,6 @@ test('creating appointment syncs services with pivot data', function () {
             'pet_id' => (string) $pet->id,
             'start_time' => $start->format('Y-m-d H:i'),
             'services' => [(string) $service->id],
-            'status' => AppointmentStatus::Requested->value,
         ])
         ->callMountedAction();
 
@@ -381,7 +380,6 @@ test('pivot uses base price and duration when no combination matches', function 
             'pet_id' => (string) $pet->id,
             'start_time' => $start->format('Y-m-d H:i'),
             'services' => [(string) $service->id],
-            'status' => AppointmentStatus::Requested->value,
         ])
         ->callMountedAction();
 
@@ -408,7 +406,6 @@ test('end_time is auto-calculated from services duration on create', function ()
             'pet_id' => (string) $pet->id,
             'start_time' => $start->format('Y-m-d H:i'),
             'services' => [(string) $service1->id, (string) $service2->id],
-            'status' => AppointmentStatus::Requested->value,
         ])
         ->callMountedAction();
 
