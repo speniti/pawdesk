@@ -19,6 +19,19 @@ use Filament\Support\Icons\Heroicon;
 
 class PetForm
 {
+    /**
+     * The optional coat. Also offered in the inline creation while booking:
+     * it drives both the services an appointment can pick (coat-specific
+     * ones become visible) and which price variation applies, so knowing
+     * it early means correct pricing from the very first visit.
+     */
+    public static function coatComponent(): Select
+    {
+        return Select::make('coat')
+            ->label('Manto')
+            ->options(Coat::class);
+    }
+
     public static function configure(Schema $schema): Schema
     {
         $essentials = self::essentialComponents();
@@ -58,9 +71,7 @@ class PetForm
 
                         $essentials['size'],
 
-                        Select::make('coat')
-                            ->label('Manto')
-                            ->options(Coat::class),
+                        self::coatComponent(),
                     ])
                     ->columns(3),
 

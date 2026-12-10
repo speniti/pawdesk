@@ -75,7 +75,10 @@ class AppointmentForm
                             })
                             ->partiallyRenderComponentsAfterStateUpdated(['end_time', 'price_summary'])
                             ->saved()
-                            ->createOptionForm(array_values(PetForm::essentialComponents()))
+                            // Coat is optional but offered: it unlocks the
+                            // coat-specific services and price variations
+                            // from the very first visit.
+                            ->createOptionForm([...array_values(PetForm::essentialComponents()), PetForm::coatComponent()])
                             ->createOptionUsing(fn (array $data, Get $get): int => self::createPet($data, $get('customer_id'))->getKey())
                             ->createOptionAction(fn (Action $action) => $action
                                 ->label('Nuovo pet')

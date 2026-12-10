@@ -126,6 +126,51 @@ test('inline pet creation requires the essential fields', function () {
     expect(Pet::count())->toBe(0);
 });
 
+test('inline pet creation with coat applies coat-specific pricing from the first appointment', function () {
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $service = Service::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'base_price' => 5000,
+        'duration_minutes' => 45,
+        'variations' => [
+            ['size' => 'medium', 'coat' => 'long', 'price' => 3500, 'duration_minutes' => 75],
+        ],
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+    $start = now()->addDay()->setTime(10, 0);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->mountAction('create')
+        ->fillForm(['customer_id' => (string) $customer->id])
+        // The pet is born with its coat: the booking must pick it up
+        // immediately, pricing the coat variation instead of the base.
+        ->mountAction(TestAction::make('createOption')->schemaComponent('pet_id'))
+        ->fillForm([
+            'name' => 'Fido',
+            'species' => Species::Dog->value,
+            'sex' => Gender::Unknown->value,
+            'size' => Size::Medium->value,
+            'coat' => 'long',
+        ])
+        ->callMountedAction()
+        ->fillForm([
+            'start_time' => $start->format('Y-m-d H:i'),
+            'services' => [(string) $service->id],
+        ])
+        ->callMountedAction();
+
+    $pet = Pet::query()->first();
+    $appointment = Appointment::latest('id')->first();
+    $pivot = $appointment->services()->first()->pivot;
+
+    expect($pet)
+        ->coat->value->toBe('long')
+        ->and($appointment->end_time->format('H:i'))->toBe('11:15')
+        ->and($pivot->applied_price)->toBe(3500)
+        ->and($pivot->duration_minutes)->toBe(75);
+});
+
 test('the customer select searches by contact details too', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
