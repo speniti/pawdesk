@@ -22,6 +22,7 @@ use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -106,6 +107,11 @@ class AppointmentForm
                             ->seconds(false)
                             ->disabled(fn (Get $get): bool => filled($get('services')))
                             ->required(fn (Get $get): bool => blank($get('services')))
+                            // Manual ends stay operator-owned: only a clearly
+                            // wrong entry (before the start) is rejected.
+                            // afterOrEqual, not after: a zero-minute service
+                            // makes the computed end coincide with the start.
+                            ->afterOrEqual('start_time')
                             ->saved(),
                     ])
                     ->columns(2),
@@ -195,7 +201,7 @@ class AppointmentForm
         $tenant = Filament::getTenant();
 
         if ($tenant === null) {
-            throw new Halt;
+            self::haltInlineCreation();
         }
 
         $customer = new Customer($data);
@@ -220,7 +226,7 @@ class AppointmentForm
         $tenant = Filament::getTenant();
 
         if ($tenant === null || blank($customerId)) {
-            throw new Halt;
+            self::haltInlineCreation();
         }
 
         $customer = Customer::query()
@@ -228,7 +234,7 @@ class AppointmentForm
             ->find($customerId);
 
         if ($customer === null) {
-            throw new Halt;
+            self::haltInlineCreation();
         }
 
         $pet = new Pet($data);
@@ -237,6 +243,23 @@ class AppointmentForm
         $pet->save();
 
         return $pet;
+    }
+
+    /**
+     * Stop the inline creation with a generic, actionable message: the
+     * modal would otherwise close as a silent no-op. It deliberately says
+     * nothing about the cause, so forged cross-tenant attempts learn
+     * nothing from the feedback either.
+     */
+    private static function haltInlineCreation(): never
+    {
+        Notification::make()
+            ->title('Impossibile completare la creazione')
+            ->body('Riprova; se il problema persiste, crea il record dalla sezione dedicata.')
+            ->danger()
+            ->send();
+
+        throw new Halt;
     }
 
     private static function pet($petId): ?Pet
@@ -336,7 +359,10 @@ class AppointmentForm
 
     /**
      * Server-side enforcement of the same rule the options express, so a
-     * forged submission cannot skip the state machine.
+     * forged submission cannot skip the state machine. The `null` branch
+     * is unreachable through this form since the field is hidden on
+     * create: it stays as a defensive net for any surface that might
+     * validate against this schema without a record someday.
      */
     private static function statusTransitionRule(?Appointment $record): Closure
     {

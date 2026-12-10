@@ -184,8 +184,8 @@ test('removing all services keeps the end time editable instead of clearing it',
         ->fillForm(['services' => null]);
 
     $component->assertFormFieldExists('end_time', function (DateTimePicker $field) {
-        // Senza servizi la fine deve restare visibile e modificabile a mano,
-        // partendo dal valore già presente invece che azzerata.
+        // Without services the end must stay visible and manually editable,
+        // keeping the existing value instead of being cleared.
         return ! $field->isDisabled() && filled($field->getState());
     });
 
@@ -194,4 +194,130 @@ test('removing all services keeps the end time editable instead of clearing it',
     expect($appointment->refresh())
         ->end_time->format('H:i')->toBe('11:00')
         ->and($appointment->services()->count())->toBe(0);
+});
+
+test('an email already used by another tenant is accepted when creating inline', function () {
+    $otherTenant = Tenant::factory()->create();
+    Customer::factory()->create([
+        'tenant_id' => $otherTenant->id,
+        'email' => 'mario.rossi@example.com',
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->mountAction('create')
+        ->mountAction(TestAction::make('createOption')->schemaComponent('customer_id'))
+        ->fillForm([
+            'first_name' => 'Mario',
+            'last_name' => 'Rossi',
+            'email' => 'mario.rossi@example.com',
+            'phone' => '+393331234567',
+        ])
+        ->callMountedAction();
+
+    $customer = Customer::query()->where('tenant_id', $this->tenant->id)->first();
+
+    expect($customer)
+        ->not->toBeNull()
+        ->email->toBe('mario.rossi@example.com')
+        // The panel tenancy scope hides the foreign customer from plain
+        // queries at this point: count without it to see both rows.
+        ->and(Customer::withoutGlobalScopes()->count())->toBe(2);
+});
+
+test('pruning every incompatible service keeps the end time instead of clearing it', function () {
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $shortCoatPet = Pet::factory()->create([
+        'customer_id' => $customer->id,
+        'tenant_id' => $this->tenant->id,
+        'coat' => 'short',
+    ]);
+    $longCoatPet = Pet::factory()->create([
+        'customer_id' => $customer->id,
+        'tenant_id' => $this->tenant->id,
+        'coat' => 'long',
+    ]);
+    $shortCoatService = Service::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'duration_minutes' => 60,
+        'coat' => 'short',
+    ]);
+
+    $appointment = Appointment::factory()->create([
+        'customer_id' => $customer->id,
+        'pet_id' => $shortCoatPet->id,
+        'tenant_id' => $this->tenant->id,
+        'start_time' => now()->addDay()->setTime(10, 0),
+        'end_time' => now()->addDay()->setTime(11, 0),
+        'status' => AppointmentStatus::Requested,
+    ]);
+    $appointment->services()->sync(
+        AppointmentPriceCalculator::buildPivotData(
+            Service::whereKey($shortCoatService->id)->get(),
+            $shortCoatPet,
+        ),
+    );
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // Switching to the long-coat pet prunes the only service: the end time
+    // must survive through the same guard as a manual removal, and the
+    // emptied list must reach the save path so the pivot is detached.
+    Livewire::test(AppointmentCalendar::class)
+        ->call('select', $appointment->id)
+        ->mountAction('edit')
+        ->fillForm(['pet_id' => (string) $longCoatPet->id])
+        ->callMountedAction();
+
+    expect($appointment->refresh())
+        ->end_time->format('H:i')->toBe('11:00')
+        ->and($appointment->services()->count())->toBe(0);
+});
+
+test('blanking the end time of a serviceless appointment is rejected in edit', function () {
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+
+    $appointment = Appointment::factory()->create([
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+        'tenant_id' => $this->tenant->id,
+        'start_time' => now()->addDay()->setTime(10, 0),
+        'end_time' => now()->addDay()->setTime(11, 0),
+        'status' => AppointmentStatus::Requested,
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->call('select', $appointment->id)
+        ->mountAction('edit')
+        ->fillForm(['end_time' => null])
+        ->callMountedAction()
+        ->assertHasFormErrors(['end_time']);
+
+    expect($appointment->refresh())
+        ->end_time->format('H:i')->toBe('11:00');
+});
+
+test('an end time before the start time is rejected', function () {
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+    $start = now()->addDay()->setTime(14, 0);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->mountAction('create')
+        ->fillForm([
+            'customer_id' => (string) $customer->id,
+            'pet_id' => (string) $pet->id,
+            'start_time' => $start->format('Y-m-d H:i'),
+            'end_time' => $start->copy()->subHour()->format('Y-m-d H:i'),
+        ])
+        ->callMountedAction()
+        ->assertHasFormErrors(['end_time']);
+
+    expect(Appointment::count())->toBe(0);
 });
