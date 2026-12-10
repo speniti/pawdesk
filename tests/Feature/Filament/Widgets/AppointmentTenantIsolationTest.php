@@ -14,6 +14,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use Carbon\Carbon;
 use Filament\Facades\Filament;
+use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
@@ -224,6 +225,102 @@ test('drag and drop update skips foreign appointments', function () {
 
     expect($stillForeign->start_time->equalTo($originalStart))->toBeTrue()
         ->and($stillForeign->end_time->equalTo($originalEnd))->toBeTrue();
+});
+
+test('inline customer creation assigns the panel tenant without the implicit tenancy scope', function () {
+    bootPanelWithoutImplicitTenancyScope($this->admin, $this->tenant);
+
+    $createCustomer = Closure::bind(
+        fn (array $data) => AppointmentForm::createCustomer($data),
+        null,
+        AppointmentForm::class,
+    );
+
+    $customer = $createCustomer([
+        'first_name' => 'Mario',
+        'last_name' => 'Rossi',
+        'email' => 'mario.rossi@example.com',
+        'phone' => '+393331234567',
+    ]);
+
+    expect($customer->tenant_id)->toBe($this->tenant->id);
+});
+
+test('inline pet creation ignores a foreign customer without the implicit tenancy scope', function () {
+    bootPanelWithoutImplicitTenancyScope($this->admin, $this->tenant);
+
+    $ownCustomer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+
+    $createPet = Closure::bind(
+        fn (array $data, mixed $customerId) => AppointmentForm::createPet($data, $customerId),
+        null,
+        AppointmentForm::class,
+    );
+
+    $petData = [
+        'name' => 'Fido',
+        'species' => 'dog',
+        'sex' => 'unknown',
+        'size' => 'medium',
+    ];
+
+    $ownPet = $createPet($petData, $ownCustomer->id);
+
+    expect($ownPet->tenant_id)->toBe($this->tenant->id)
+        ->and($ownPet->customer_id)->toBe($ownCustomer->id);
+
+    try {
+        $createPet($petData, $this->foreignPet->customer_id);
+        $this->fail('A pet for a foreign customer should not be created.');
+    } catch (Halt) {
+        // Fail closed: the customer must belong to the current tenant.
+    }
+
+    expect(Pet::count())->toBe(3); // foreign pet, beforeEach pet, inline pet
+});
+
+test('inline creation fails closed without a tenant', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+    Filament::setTenant(null);
+
+    $createCustomer = Closure::bind(
+        fn (array $data) => AppointmentForm::createCustomer($data),
+        null,
+        AppointmentForm::class,
+    );
+
+    $createPet = Closure::bind(
+        fn (array $data, mixed $customerId) => AppointmentForm::createPet($data, $customerId),
+        null,
+        AppointmentForm::class,
+    );
+
+    $customerData = [
+        'first_name' => 'Mario',
+        'last_name' => 'Rossi',
+        'email' => 'mario.rossi@example.com',
+        'phone' => '+393331234567',
+    ];
+
+    try {
+        $createCustomer($customerData);
+        $this->fail('Customer creation should fail closed without a tenant.');
+    } catch (Halt) {
+    }
+
+    try {
+        $createPet([
+            'name' => 'Fido',
+            'species' => 'dog',
+            'sex' => 'unknown',
+            'size' => 'medium',
+        ], $this->pet->customer_id);
+        $this->fail('Pet creation should fail closed without a tenant.');
+    } catch (Halt) {
+    }
+
+    expect(Customer::count())->toBe(2) // beforeEach own + other tenant
+        ->and(Pet::count())->toBe(2); // foreign pet + beforeEach pet
 });
 
 test('status transitions skip foreign appointments but transition own records', function () {

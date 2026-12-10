@@ -348,7 +348,6 @@ test('creating appointment syncs services with pivot data', function () {
             'pet_id' => (string) $pet->id,
             'start_time' => $start->format('Y-m-d H:i'),
             'services' => [(string) $service->id],
-            'status' => AppointmentStatus::Requested->value,
         ])
         ->callMountedAction();
 
@@ -381,7 +380,6 @@ test('pivot uses base price and duration when no combination matches', function 
             'pet_id' => (string) $pet->id,
             'start_time' => $start->format('Y-m-d H:i'),
             'services' => [(string) $service->id],
-            'status' => AppointmentStatus::Requested->value,
         ])
         ->callMountedAction();
 
@@ -408,7 +406,6 @@ test('end_time is auto-calculated from services duration on create', function ()
             'pet_id' => (string) $pet->id,
             'start_time' => $start->format('Y-m-d H:i'),
             'services' => [(string) $service1->id, (string) $service2->id],
-            'status' => AppointmentStatus::Requested->value,
         ])
         ->callMountedAction();
 
@@ -546,12 +543,11 @@ test('saving the edit form without changing the status still works', function ()
         ->and(Treatment::count())->toBe(0);
 });
 
-test('creating an appointment with a non-initial status is rejected', function (AppointmentStatus $status) {
+test('a forged non-initial status is inert when creating an appointment', function (AppointmentStatus $status) {
     Notification::fake();
 
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
     $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
-    $service = Service::factory()->create(['tenant_id' => $this->tenant->id, 'duration_minutes' => 60]);
 
     bootFilamentPanelAs($this->admin, $this->tenant);
     $start = now()->addDay()->setTime(10, 0);
@@ -562,13 +558,19 @@ test('creating an appointment with a non-initial status is rejected', function (
             'customer_id' => (string) $customer->id,
             'pet_id' => (string) $pet->id,
             'start_time' => $start->format('Y-m-d H:i'),
-            'services' => [(string) $service->id],
+            'end_time' => $start->copy()->addHour()->format('Y-m-d H:i'),
             'status' => $status->value,
         ])
-        ->callMountedAction()
-        ->assertHasFormErrors(['status' => 'Lo stato selezionato non è ammesso alla creazione di un appuntamento.']);
+        ->callMountedAction();
 
-    expect(Appointment::count())->toBe(0)
+    // The status field is not part of the create form, so a forged status
+    // never reaches the save path: the appointment lands on the model
+    // default and the state machine stays inviolable.
+    $appointment = Appointment::latest('id')->first();
+
+    expect($appointment)
+        ->not->toBeNull()
+        ->status->toBe(AppointmentStatus::Requested)
         ->and(Treatment::count())->toBe(0);
 
     Notification::assertNothingSent();
@@ -580,18 +582,12 @@ test('creating an appointment with a non-initial status is rejected', function (
     'no show' => AppointmentStatus::NoShow,
 ]);
 
-test('create form only offers initial statuses', function () {
+test('create form hides the status field', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     Livewire::test(AppointmentCalendar::class)
         ->mountAction('create')
-        ->assertFormFieldExists('status', function (Select $field) {
-            expect($field->getOptions())->toBe([
-                AppointmentStatus::Requested->value => AppointmentStatus::Requested->getLabel(),
-            ]);
-
-            return true;
-        });
+        ->assertFormFieldExists('status', fn (Select $field) => $field->isHidden());
 });
 
 test('edit form only offers the current and reachable statuses', function () {
