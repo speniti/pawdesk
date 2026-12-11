@@ -76,16 +76,17 @@ test('the relation manager modal asks exactly for the essential fields and the c
     // server-side from the manager's relationship, never picked by the
     // operator (and never injectable through the form state).
     $instance = $component->instance();
+    assert($instance instanceof PetsRelationManager);
 
-    $schemaFieldPaths = Closure::bind(function () {
-        $schema = $this->getMountedActionSchema();
+    $schemaFieldPaths = Closure::bind(function (PetsRelationManager $manager): array {
+        $schema = $manager->getMountedActionSchema();
 
         return collect($schema?->getComponents() ?? [])
             ->map(fn ($component) => $component->getStatePath())
             ->filter()
             ->map(fn ($path) => str($path)->afterLast('.')->toString())
             ->all();
-    }, $instance, $instance::class)();
+    }, null, PetsRelationManager::class)($instance);
 
     expect($schemaFieldPaths)->toContain('name', 'species', 'sex', 'size', 'coat')
         ->and($schemaFieldPaths)->not->toContain('customer_id');
@@ -146,16 +147,19 @@ test('the customers and pets lists offer the create action in the empty state', 
 test('the customers list create action allows creating another record', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    $component = Livewire::test(ListCustomers::class)->instance();
+    $page = Livewire::test(ListCustomers::class)->instance();
+    assert($page instanceof ListCustomers);
 
     $headerActions = Closure::bind(
-        fn () => $this->getHeaderActions(),
-        $component,
-        $component::class,
-    )();
+        fn (ListCustomers $customersPage): array => $customersPage->getHeaderActions(),
+        null,
+        ListCustomers::class,
+    )($page);
 
     $createAction = collect($headerActions)
         ->first(fn ($action) => $action instanceof CreateAction);
+
+    assert($createAction instanceof CreateAction);
 
     expect($createAction)
         ->not->toBeNull()

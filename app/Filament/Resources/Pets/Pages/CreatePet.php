@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Pets\Pages;
 
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Pets\PetResource;
+use App\Models\Pet;
 use Filament\Resources\Pages\CreateRecord;
 
 class CreatePet extends CreateRecord
@@ -20,7 +21,10 @@ class CreatePet extends CreateRecord
      */
     protected function getRedirectUrl(): string
     {
-        $customer = $this->getRecord()->customer;
+        $pet = $this->getRecord();
+        assert($pet instanceof Pet);
+
+        $customer = $pet->customer;
 
         if ($customer !== null && CustomerResource::canView($customer)) {
             return CustomerResource::getUrl('view', ['record' => $customer]);
