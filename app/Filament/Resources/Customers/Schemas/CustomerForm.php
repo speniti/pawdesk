@@ -74,10 +74,13 @@ class CustomerForm
                 ->required()
                 ->maxLength(255),
 
+            // Optional (#223): minimum data at first contact. The unique
+            // rule is skipped for null by the nullable declaration, and the
+            // composite index treats NULLs as distinct.
             'email' => TextInput::make('email')
                 ->label('Email')
                 ->email()
-                ->required()
+                ->nullable()
                 ->maxLength(255)
                 ->unique(
                     ignoreRecord: true,

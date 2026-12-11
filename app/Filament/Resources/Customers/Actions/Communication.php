@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Customers\Actions;
 
 use App\Enums\PreferredChannel;
 use App\Models\Customer;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
@@ -52,6 +53,21 @@ class Communication extends Action
                     ->default(PreferredChannel::Email->value)
                     ->in(array_keys($options))
                     ->inline()
+                    // The Email channel is pointless without an address
+                    // (#223): gray it out so the operator picks a channel
+                    // that can actually deliver.
+                    ->disableOptionWhen(
+                        fn (string $value, ?Customer $record): bool => $value === PreferredChannel::Email->value
+                            && blank($record?->email)
+                    )
+                    // Belt for the default-channel case: a customer without
+                    // email starts on 'email' and the explicit ->in() above
+                    // would still accept it, disabled or not.
+                    ->rule(fn (?Customer $record) => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+                        if ($value === PreferredChannel::Email->value && blank($record?->email)) {
+                            $fail('Seleziona un canale disponibile: il canale Email richiede un indirizzo email del cliente.');
+                        }
+                    })
                     ->extraAttributes(['style' => 'justify-content: center'])
                     ->required(),
             ])

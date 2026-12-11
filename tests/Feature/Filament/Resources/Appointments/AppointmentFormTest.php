@@ -53,13 +53,37 @@ test('a new customer can be created inline from the appointment form', function 
 test('inline customer creation requires the essential fields', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
+    // Email is deliberately absent from the required set (#223): the front
+    // desk books with the data actually collected.
     Livewire::test(AppointmentCalendar::class)
         ->mountAction('create')
         ->mountAction(TestAction::make('createOption')->schemaComponent('customer_id'))
         ->callMountedAction()
-        ->assertHasFormErrors(['first_name', 'last_name', 'email', 'phone']);
+        ->assertHasFormErrors(['first_name', 'last_name', 'phone']);
 
     expect(Customer::count())->toBe(0);
+});
+
+test('inline customer creation works without an email', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->mountAction('create')
+        ->mountAction(TestAction::make('createOption')->schemaComponent('customer_id'))
+        ->fillForm([
+            'first_name' => 'Sara',
+            'last_name' => 'Gallo',
+            'phone' => '+393331122334',
+        ])
+        ->callMountedAction();
+
+    $customer = Customer::query()->where('first_name', 'Sara')->first();
+
+    expect($customer)
+        ->not->toBeNull()
+        ->email->toBeNull()
+        ->phone->toBe('+393331122334')
+        ->tenant_id->toBe($this->tenant->id);
 });
 
 test('inline customer creation rejects a duplicate email within the tenant', function () {
