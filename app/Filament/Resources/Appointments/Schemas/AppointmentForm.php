@@ -27,6 +27,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Carbon;
@@ -57,6 +58,8 @@ class AppointmentForm
                             ->createOptionAction(fn (Action $action) => $action
                                 ->label('Nuovo cliente')
                                 ->modalHeading('Nuovo cliente')
+                                ->slideOver()
+                                ->modalWidth(Width::ExtraLarge)
                                 ->authorize('create', Customer::class)),
 
                         Select::make('pet_id')
@@ -83,6 +86,8 @@ class AppointmentForm
                             ->createOptionAction(fn (Action $action) => $action
                                 ->label('Nuovo pet')
                                 ->modalHeading('Nuovo pet')
+                                ->slideOver()
+                                ->modalWidth(Width::ExtraLarge)
                                 ->authorize('create', Pet::class)),
 
                         Select::make('user_id')

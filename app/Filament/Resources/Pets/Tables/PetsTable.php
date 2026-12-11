@@ -10,6 +10,7 @@ use App\Enums\Species;
 use App\Filament\Resources\Pets\PetResource;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -78,6 +79,7 @@ class PetsTable
             ])
             ->emptyStateHeading('Nessun animale trovato')
             ->emptyStateDescription('Prova a rimuovere i filtri oppure creane uno nuovo.')
-            ->emptyStateIcon(PetResource::getNavigationIcon());
+            ->emptyStateIcon(PetResource::getNavigationIcon())
+            ->emptyStateActions([CreateAction::make()->label('Nuovo pet')]);
     }
 }
