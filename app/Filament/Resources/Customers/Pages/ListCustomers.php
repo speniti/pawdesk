@@ -14,6 +14,6 @@ class ListCustomers extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [CreateAction::make()->label('Nuovo cliente')];
+        return [CreateAction::make()->label('Nuovo cliente')->createAnother(false)];
     }
 }

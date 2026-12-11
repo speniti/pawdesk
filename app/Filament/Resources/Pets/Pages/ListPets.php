@@ -14,6 +14,6 @@ class ListPets extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [CreateAction::make()->label('Nuovo pet')];
+        return [CreateAction::make()->label('Nuovo pet')->createAnother(false)];
     }
 }

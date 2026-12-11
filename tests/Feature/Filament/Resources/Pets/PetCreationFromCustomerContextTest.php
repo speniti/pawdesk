@@ -144,7 +144,7 @@ test('the customers and pets lists offer the create action in the empty state', 
     }
 });
 
-test('the customers list create action allows creating another record', function () {
+test('the customers list create action does not offer creating another record', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     $page = Livewire::test(ListCustomers::class)->instance();
@@ -163,5 +163,5 @@ test('the customers list create action allows creating another record', function
 
     expect($createAction)
         ->not->toBeNull()
-        ->canCreateAnother()->toBeTrue();
+        ->canCreateAnother()->toBeFalse();
 });

@@ -12,6 +12,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\CreateAction;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -91,13 +92,17 @@ class PetsRelationManager extends RelationManager
      * the modal only asks for the fields the operator must know, consistent
      * with the inline creation offered while booking an appointment. The
      * explicit model is required: without it the manager's action
-     * authorization cannot resolve the gate and hides the action.
+     * authorization cannot resolve the gate and hides the action. The
+     * slide-over mirrors the appointment surfaces on the dashboard.
      */
     private function createPetAction(): CreateAction
     {
         return CreateAction::make()
             ->label('Nuovo pet')
             ->model(Pet::class)
+            ->slideOver()
+            ->modalWidth(Width::ExtraLarge)
+            ->createAnother(false)
             ->schema([...array_values(PetForm::essentialComponents()), PetForm::coatComponent()]);
     }
 }
