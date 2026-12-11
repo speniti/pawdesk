@@ -41,9 +41,9 @@ test('the calendar registers the new appointment button in the fullcalendar tool
 test('the new appointment button opens the create form aligned to the current slot', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    // 14:47 discriminates flooring from rounding to the nearest slot:
-    // rounding would prefill 15:00 instead of 14:30.
-    travelTo(Carbon::parse('2026-12-11 14:47:31'));
+    // 14:47 sits past the slot midpoint (14:45), so flooring gives 14:30
+    // where rounding to the nearest slot would give 15:00.
+    travelTo(Carbon::parse('2026-12-11 14:47:00'));
 
     Livewire::test(AppointmentCalendar::class)
         ->mountAction('createAppointment')
@@ -73,6 +73,26 @@ test('the prefilled slot respects the tenant slot duration', function (int $slot
     '60-minute slots' => [60, '14:47:00', '2026-12-11 14:00', '2026-12-11 15:00'],
     'a time exactly on the slot boundary maps to itself' => [30, '14:30:00', '2026-12-11 14:30', '2026-12-11 15:00'],
 ]);
+
+test('the prefilled slot survives a DST transition day', function () {
+    // 2026-03-29 springs forward 02:00→03:00 in Europe/Rome: after the jump,
+    // clock minutes and real minutes diverge by one hour. At 03:37 the slot
+    // on the calendar grid is 03:30–04:00 — real-time addition from midnight
+    // would prefill 04:30 instead.
+    $this->tenant->update(['settings' => ['slot_duration_minutes' => 30]]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    travelTo(Carbon::parse('2026-03-29 03:37:00'));
+
+    Livewire::test(AppointmentCalendar::class)
+        ->mountAction('createAppointment')
+        ->assertActionMounted('create')
+        ->assertSchemaStateSet([
+            'start_time' => '2026-03-29 03:30',
+            'end_time' => '2026-03-29 04:00',
+        ]);
+});
 
 test('the new appointment button is not offered to operators who cannot create appointments', function () {
     // Admin without any tenant membership: the appointment policy denies

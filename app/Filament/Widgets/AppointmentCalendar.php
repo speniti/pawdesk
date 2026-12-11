@@ -35,6 +35,10 @@ class AppointmentCalendar extends Calendar
 {
     public array $options = [
         'aspectRatio' => '16/10',
+        // FullCalendar silently ignores toolbar tokens that have no matching
+        // custom button: when canCreate() is false the createAppointment
+        // action (and its custom button) are never registered, and the token
+        // below simply renders nothing.
         'headerToolbar' => [
             'left' => 'timeGridDay,timeGridWeek,dayGridMonth',
             'center' => 'title',
@@ -331,8 +335,8 @@ class AppointmentCalendar extends Calendar
 
     /**
      * The slot currently on the operator's screen: start at the beginning of
-     * the slot containing "now", end one slot later. Flooring from midnight
-     * keeps any slot length working (15, 30, 60, ... minutes).
+     * the slot containing "now", end one slot later. Slot lengths over a day
+     * floor to midnight.
      *
      * @return array{start: string, end: string}
      */
@@ -345,7 +349,11 @@ class AppointmentCalendar extends Calendar
         $minutesSinceMidnight = ($now->hour * 60) + $now->minute;
         $slotStart = intdiv($minutesSinceMidnight, $slotMinutes) * $slotMinutes;
 
-        $start = $now->copy()->startOfDay()->addMinutes($slotStart);
+        // Wall-clock materialization: addMinutes() would add real time and,
+        // on a DST transition day, land the prefill one hour off the grid
+        // slot. On the repeated hour of a fall-back night, setTime resolves
+        // to the first occurrence.
+        $start = $now->copy()->startOfDay()->setTime(intdiv($slotStart, 60), $slotStart % 60);
 
         return [
             // Minute precision: the same format the picker hydrates state to,
