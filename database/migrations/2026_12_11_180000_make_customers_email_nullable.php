@@ -10,6 +10,9 @@ return new class extends Migration
 {
     public function down(): void
     {
+        // Precondition: no NULL emails in the table, or the rebuild fails
+        // on the NOT NULL constraint. Backfill or delete them first — this
+        // reversal is documented as unusable once the feature has data.
         Schema::table('customers', function (Blueprint $table): void {
             $table->string('email')->nullable(false)->change();
         });

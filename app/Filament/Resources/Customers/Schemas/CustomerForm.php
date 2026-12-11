@@ -76,12 +76,15 @@ class CustomerForm
 
             // Optional (#223): minimum data at first contact. The unique
             // rule is skipped for null by the nullable declaration, and the
-            // composite index treats NULLs as distinct.
+            // composite index treats NULLs as distinct. A cleared field
+            // dehydrates to NULL (never to ''), so null and empty cannot
+            // diverge in the index or in whereNull reporting.
             'email' => TextInput::make('email')
                 ->label('Email')
                 ->email()
                 ->nullable()
                 ->maxLength(255)
+                ->dehydrateStateUsing(fn ($state) => blank($state) ? null : $state)
                 ->unique(
                     ignoreRecord: true,
                     modifyRuleUsing: fn (Unique $rule) => $rule->where('tenant_id', Filament::getTenant()->getKey())

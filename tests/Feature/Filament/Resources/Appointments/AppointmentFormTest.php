@@ -75,7 +75,8 @@ test('inline customer creation works without an email', function () {
             'last_name' => 'Gallo',
             'phone' => '+393331122334',
         ])
-        ->callMountedAction();
+        ->callMountedAction()
+        ->assertHasNoFormErrors();
 
     $customer = Customer::query()->where('first_name', 'Sara')->first();
 

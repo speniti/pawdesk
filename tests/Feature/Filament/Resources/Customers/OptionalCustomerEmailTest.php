@@ -2,11 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Enums\NotificationStatus;
 use App\Filament\Resources\Customers\Pages\CreateCustomer;
 use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Models\Customer;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Notifications\PrivacyPolicyNotification;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 
@@ -34,6 +38,51 @@ test('a customer can be created without an email', function () {
         ->not->toBeNull()
         ->email->toBeNull()
         ->tenant_id->toBe($this->tenant->id);
+});
+
+test('a typed-then-cleared email is stored as null, not an empty string', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(CreateCustomer::class)
+        ->fillForm([
+            'first_name' => 'Anna',
+            'last_name' => 'Neri',
+            'phone' => '+393331234567',
+            'email' => 'annuleri@example.com',
+        ])
+        ->fillForm(['email' => null])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $customer = Customer::query()->where('first_name', 'Anna')->first();
+
+    // NULL and '' must never diverge: the composite unique treats '' as a
+    // real value (two '' would collide) and whereNull reporting would miss
+    // '' rows.
+    expect($customer)
+        ->not->toBeNull()
+        ->email->toBeNull();
+});
+
+test('the composite unique constraint survives the migration rebuild at the database level', function () {
+    Customer::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'email' => 'db.duplicata@example.com',
+    ]);
+
+    // Bypasses the form rule entirely: only the migrated index itself can
+    // reject this insert.
+    expect(fn () => DB::table('customers')->insert([
+        'tenant_id' => $this->tenant->id,
+        'first_name' => 'Duplicato',
+        'last_name' => 'Db',
+        'email' => 'db.duplicata@example.com',
+        'phone' => '+393330001112',
+        'preferred_channel' => 'email',
+        'preferences' => '[]',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]))->toThrow(QueryException::class);
 });
 
 test('duplicate emails within a tenant are still rejected', function () {
@@ -101,6 +150,26 @@ test('the communication modal keeps the email channel available with an email', 
         ->assertFormFieldExists('preferred_channel', fn ($field) => ! $field->isOptionDisabled('email', 'Email'));
 });
 
+test('confirming the inherited default email channel without an email is rejected', function () {
+    // The inheritance case: the customer never chose the channel — it is
+    // the model default ('email') already persisted on an email-less row.
+    $customer = Customer::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'email' => null,
+        'preferred_channel' => 'email',
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(EditCustomer::class, ['record' => $customer->id])
+        ->mountAction('communication')
+        ->callMountedAction()
+        ->assertHasFormErrors(['preferred_channel']);
+
+    expect($customer->refresh())
+        ->preferred_channel->value->toBe('email');
+});
+
 test('confirming the email channel without an email is rejected', function () {
     $customer = Customer::factory()->create([
         'tenant_id' => $this->tenant->id,
@@ -158,7 +227,7 @@ test('an email-less customer on the mail channel gets the notification skipped, 
         'preferred_channel' => 'email',
     ]);
 
-    $notification = new App\Notifications\PrivacyPolicyNotification($this->tenant);
+    $notification = new PrivacyPolicyNotification($this->tenant);
     $notification->createLog($customer);
 
     $customer->notify($notification);
@@ -169,6 +238,6 @@ test('an email-less customer on the mail channel gets the notification skipped, 
 
     expect($log)
         ->not->toBeNull()
-        ->status->toBe(App\Enums\NotificationStatus::Skipped)
+        ->status->toBe(NotificationStatus::Skipped)
         ->error_message->toBe('Email del cliente mancante.');
 });
