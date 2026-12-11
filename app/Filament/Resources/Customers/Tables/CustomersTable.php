@@ -73,6 +73,6 @@ class CustomersTable
             ->emptyStateHeading('Nessun cliente trovato')
             ->emptyStateDescription('Prova a rimuovere i filtri oppure creane uno nuovo.')
             ->emptyStateIcon(CustomerResource::getNavigationIcon())
-            ->emptyStateActions([CreateAction::make()]);
+            ->emptyStateActions([CreateAction::make()->label('Nuovo cliente')]);
     }
 }

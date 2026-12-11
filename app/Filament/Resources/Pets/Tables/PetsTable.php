@@ -80,6 +80,6 @@ class PetsTable
             ->emptyStateHeading('Nessun animale trovato')
             ->emptyStateDescription('Prova a rimuovere i filtri oppure creane uno nuovo.')
             ->emptyStateIcon(PetResource::getNavigationIcon())
-            ->emptyStateActions([CreateAction::make()]);
+            ->emptyStateActions([CreateAction::make()->label('Nuovo pet')]);
     }
 }

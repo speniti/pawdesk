@@ -47,7 +47,7 @@ test('the customer relation manager create action attaches the pet to the owner'
         ])
         ->callMountedAction();
 
-    $pet = Pet::query()->first();
+    $pet = Pet::query()->where('name', 'Fido')->first();
 
     expect($pet)
         ->not->toBeNull()
@@ -55,6 +55,40 @@ test('the customer relation manager create action attaches the pet to the owner'
         ->customer_id->toBe($customer->id)
         ->tenant_id->toBe($this->tenant->id)
         ->coat->value->toBe(Coat::Long->value);
+});
+
+test('the relation manager modal asks exactly for the essential fields and the coat', function () {
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $component = Livewire::test(PetsRelationManager::class, [
+        'ownerRecord' => $customer,
+        'pageClass' => ViewCustomer::class,
+    ])
+        ->mountAction(TestAction::make('create')->table(true));
+
+    foreach (['name', 'species', 'sex', 'size', 'coat'] as $field) {
+        $component->assertFormFieldExists($field);
+    }
+
+    // The owner is deliberately absent from the modal: it is attached
+    // server-side from the manager's relationship, never picked by the
+    // operator (and never injectable through the form state).
+    $instance = $component->instance();
+
+    $schemaFieldPaths = Closure::bind(function () {
+        $schema = $this->getMountedActionSchema();
+
+        return collect($schema?->getComponents() ?? [])
+            ->map(fn ($component) => $component->getStatePath())
+            ->filter()
+            ->map(fn ($path) => str($path)->afterLast('.')->toString())
+            ->all();
+    }, $instance, $instance::class)();
+
+    expect($schemaFieldPaths)->toContain('name', 'species', 'sex', 'size', 'coat')
+        ->and($schemaFieldPaths)->not->toContain('customer_id');
 });
 
 test('the relation manager offers the create action in the table header and empty state', function () {
@@ -87,11 +121,15 @@ test('the create pet page redirects to the owner after creation', function () {
             'size' => Size::Small->value,
         ])
         ->call('create')
+        ->assertNotified()
         ->assertRedirect(CustomerResource::getUrl('view', ['record' => $customer]));
 
-    expect(Pet::query()->where('name', 'Rex')->first())
+    $pet = Pet::query()->where('name', 'Rex')->first();
+
+    expect($pet)
         ->not->toBeNull()
-        ->customer_id->toBe($customer->id);
+        ->customer_id->toBe($customer->id)
+        ->tenant_id->toBe($this->tenant->id);
 });
 
 test('the customers and pets lists offer the create action in the empty state', function () {
