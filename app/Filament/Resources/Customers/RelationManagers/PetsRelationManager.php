@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Customers\RelationManagers;
 
 use App\Filament\Resources\Pets\PetResource;
+use App\Filament\Resources\Pets\Schemas\PetForm;
+use App\Models\Pet;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Actions\CreateAction;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -22,6 +25,15 @@ class PetsRelationManager extends RelationManager
     protected static string $relationship = 'pets';
 
     protected static ?string $title = 'Pets';
+
+    public function isReadOnly(): bool
+    {
+        // The customer page is the front desk workspace, not a read-only
+        // view: adding pets there is exactly the flow this manager exists
+        // for. The panel default (read-only relation managers on view
+        // pages) would hide every creation action.
+        return false;
+    }
 
     public function table(Table $table): Table
     {
@@ -67,16 +79,25 @@ class PetsRelationManager extends RelationManager
             ])
             ->emptyStateHeading('Nessun animale associato')
             ->emptyStateDescription('Questo cliente non ha ancora animali registrati.')
-            ->emptyStateIcon(PetResource::getNavigationIcon());
+            ->emptyStateIcon(PetResource::getNavigationIcon())
+            ->emptyStateActions([$this->createPetAction()])
+            // v5 wires relation manager actions through the table itself:
+            // the component-level headerActions() hook is not consumed.
+            ->headerActions([$this->createPetAction()]);
     }
 
-    protected function headerActions(): array
+    /**
+     * The owner is picked up automatically from the manager's relationship;
+     * the modal only asks for the fields the operator must know, consistent
+     * with the inline creation offered while booking an appointment. The
+     * explicit model is required: without it the manager's action
+     * authorization cannot resolve the gate and hides the action.
+     */
+    private function createPetAction(): CreateAction
     {
-        return [
-            Action::make('create')
-                ->label('Nuovo pet')
-                ->icon(Heroicon::OutlinedPlus)
-                ->url(fn (): string => PetResource::getUrl('create')),
-        ];
+        return CreateAction::make()
+            ->label('Nuovo pet')
+            ->model(Pet::class)
+            ->schema([...array_values(PetForm::essentialComponents()), PetForm::coatComponent()]);
     }
 }

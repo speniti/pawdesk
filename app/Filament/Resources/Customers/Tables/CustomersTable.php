@@ -8,6 +8,7 @@ use App\Enums\PreferredChannel;
 use App\Filament\Resources\Customers\CustomerResource;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -71,6 +72,7 @@ class CustomersTable
             ])
             ->emptyStateHeading('Nessun cliente trovato')
             ->emptyStateDescription('Prova a rimuovere i filtri oppure creane uno nuovo.')
-            ->emptyStateIcon(CustomerResource::getNavigationIcon());
+            ->emptyStateIcon(CustomerResource::getNavigationIcon())
+            ->emptyStateActions([CreateAction::make()]);
     }
 }
