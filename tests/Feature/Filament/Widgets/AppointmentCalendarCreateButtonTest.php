@@ -106,7 +106,11 @@ test('the new appointment button is not offered to operators who cannot create a
 
     $options = $widget->options;
 
-    expect($options['customButtons'])->not->toHaveKey('createAppointment');
+    // The toolbar token must go too: FullCalendar renders any toolbar token
+    // without a matching custom button as an empty inert button shell, so a
+    // leftover token would show a dead chip on the operator's toolbar.
+    expect($options['customButtons'])->not->toHaveKey('createAppointment')
+        ->and($options['headerToolbar']['right'])->not->toContain('createAppointment');
 
     Livewire::test(AppointmentCalendar::class)
         ->mountAction('createAppointment')

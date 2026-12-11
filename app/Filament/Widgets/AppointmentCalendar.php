@@ -35,10 +35,6 @@ class AppointmentCalendar extends Calendar
 {
     public array $options = [
         'aspectRatio' => '16/10',
-        // FullCalendar silently ignores toolbar tokens that have no matching
-        // custom button: when canCreate() is false the createAppointment
-        // action (and its custom button) are never registered, and the token
-        // below simply renders nothing.
         'headerToolbar' => [
             'left' => 'timeGridDay,timeGridWeek,dayGridMonth',
             'center' => 'title',
@@ -238,6 +234,25 @@ class AppointmentCalendar extends Calendar
         }
 
         return $actions;
+    }
+
+    /**
+     * The vendor mount() is final and runs this hook to finalize the
+     * calendar options. The create appointment token must be stripped for
+     * operators who cannot create: FullCalendar renders any toolbar token
+     * without a matching custom button as an empty inert button shell, and
+     * this class filters the action (and its button) out of
+     * customCalendarActions() rather than hiding it with visible().
+     */
+    protected function parseOptions(array $options): array
+    {
+        if (! AppointmentResource::canCreate()) {
+            $toolbar = $options['headerToolbar'];
+            $toolbar['right'] = str_replace(',createAppointment', '', $toolbar['right']);
+            $options['headerToolbar'] = $toolbar;
+        }
+
+        return parent::parseOptions($options);
     }
 
     protected function save(array $data, string $model): Model|false
