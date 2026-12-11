@@ -38,7 +38,7 @@ class AppointmentCalendar extends Calendar
         'headerToolbar' => [
             'left' => 'timeGridDay,timeGridWeek,dayGridMonth',
             'center' => 'title',
-            'right' => 'prev,next today,refresh',
+            'right' => 'prev,next today,refresh,createAppointment',
         ],
         'initialView' => 'timeGridWeek',
     ];
@@ -100,10 +100,7 @@ class AppointmentCalendar extends Calendar
 
     public function getSlotDuration(): string
     {
-        /** @var Tenant $tenant */
-        $tenant = Filament::getTenant();
-
-        $minutes = data_get($tenant->settings, 'slot_duration_minutes', 30);
+        $minutes = $this->getSlotDurationMinutes();
 
         return sprintf('%02d:%02d:00', intdiv($minutes, 60), $minutes % 60);
     }
@@ -203,12 +200,40 @@ class AppointmentCalendar extends Calendar
 
     protected function customCalendarActions(): array
     {
-        return [
+        // The plugin renders a FullCalendar custom button for every action
+        // in this list without evaluating visible() (vendor Calendar::
+        // customButtons()), so the authorization filter happens here:
+        // operators who cannot create appointments get no toolbar button
+        // and no mountable action at all.
+        $actions = [
             Action::make('refresh')
                 ->label('Aggiorna')
                 ->tooltip('Aggiorna eventi del calendario')
                 ->action(fn () => $this->refreshEvents()),
         ];
+
+        if (AppointmentResource::canCreate()) {
+            $actions[] = Action::make('createAppointment')
+                ->label('Nuovo appuntamento')
+                ->tooltip('Prenota un appuntamento a partire dallo slot corrente')
+                // Same create action the slot gesture mounts: the arguments
+                // only prefill the form. The framework executes modal-less
+                // actions immediately, so the click runs this closure and
+                // opens the create slide-over right after it.
+                ->action(function (): void {
+                    // The action resolver resolves a stack entry only among
+                    // the parent's modal actions (vendor InteractsWithActions::
+                    // resolveAction): mounting the root-level create action
+                    // from inside a mounted wrapper would silently resolve to
+                    // nothing, so this wrapper pops itself off the stack and
+                    // create mounts at the root.
+                    $this->unmountAction(cancelParentActions: false);
+
+                    $this->mountAction('create', $this->getSlotAlignedCreateArguments());
+                });
+        }
+
+        return $actions;
     }
 
     protected function save(array $data, string $model): Model|false
@@ -302,6 +327,43 @@ class AppointmentCalendar extends Calendar
         $totalMinutes = AppointmentPriceCalculator::totalDuration($services, $pet);
 
         return Carbon::parse($startTime)->addMinutes($totalMinutes);
+    }
+
+    /**
+     * The slot currently on the operator's screen: start at the beginning of
+     * the slot containing "now", end one slot later. Flooring from midnight
+     * keeps any slot length working (15, 30, 60, ... minutes).
+     *
+     * @return array{start: string, end: string}
+     */
+    private function getSlotAlignedCreateArguments(): array
+    {
+        $now = Carbon::now(config('app.timezone'));
+
+        $slotMinutes = $this->getSlotDurationMinutes();
+
+        $minutesSinceMidnight = ($now->hour * 60) + $now->minute;
+        $slotStart = intdiv($minutesSinceMidnight, $slotMinutes) * $slotMinutes;
+
+        $start = $now->copy()->startOfDay()->addMinutes($slotStart);
+
+        return [
+            // Minute precision: the same format the picker hydrates state to,
+            // so the form shows exactly the times computed here.
+            'start' => $start->format('Y-m-d H:i'),
+            'end' => $start->copy()->addMinutes($slotMinutes)->format('Y-m-d H:i'),
+        ];
+    }
+
+    private function getSlotDurationMinutes(): int
+    {
+        /** @var Tenant $tenant */
+        $tenant = Filament::getTenant();
+
+        // A misconfigured zero or negative slot would crash the rounding
+        // arithmetic below and the calendar grid anyway: clamp to one minute
+        // so the button degrades instead of erroring.
+        return max(1, (int) data_get($tenant->settings, 'slot_duration_minutes', 30));
     }
 
     private function getStatusColor(AppointmentStatus $status): string
