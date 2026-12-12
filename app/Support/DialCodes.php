@@ -30,7 +30,6 @@ class DialCodes
         'AT' => ['Austria', 43],
         'AU' => ['Australia', 61],
         'AW' => ['Aruba', 297],
-        'AX' => ['Isole Åland', 358],
         'AZ' => ['Azerbaigian', 994],
         'BA' => ['Bosnia ed Erzegovina', 387],
         'BB' => ['Barbados', 1246],
@@ -41,7 +40,6 @@ class DialCodes
         'BH' => ['Bahrain', 973],
         'BI' => ['Burundi', 257],
         'BJ' => ['Benin', 229],
-        'BL' => ['Saint-Barthélemy', 590],
         'BM' => ['Bermuda', 1441],
         'BN' => ['Brunei', 673],
         'BO' => ['Bolivia', 591],
@@ -81,7 +79,9 @@ class DialCodes
         'ER' => ['Eritrea', 291],
         'ES' => ['Spagna', 34],
         'ET' => ['Etiopia', 251],
+        // 358 is shared with Åland: Finland stays first for the tie-break.
         'FI' => ['Finlandia', 358],
+        'AX' => ['Isole Åland', 358],
         'FJ' => ['Figi', 679],
         'FK' => ['Isole Falkland', 500],
         'FM' => ['Micronesia', 691],
@@ -98,7 +98,11 @@ class DialCodes
         'GL' => ['Groenlandia', 299],
         'GM' => ['Gambia', 220],
         'GN' => ['Guinea', 224],
+        // 590 is shared with Saint-Barthélemy and Saint-Martin: Guadeloupe
+        // stays first for the tie-break.
         'GP' => ['Guadalupa', 590],
+        'BL' => ['Saint-Barthélemy', 590],
+        'MF' => ['Saint-Martin', 590],
         'GQ' => ['Guinea Equatoriale', 240],
         'GR' => ['Grecia', 30],
         'GT' => ['Guatemala', 502],
@@ -133,6 +137,8 @@ class DialCodes
         'KR' => ['Corea del Sud', 82],
         'KW' => ['Kuwait', 965],
         'KY' => ['Isole Cayman', 1345],
+        // 7 is shared with Russia: Kazakhstan yields for the tie-break.
+        'RU' => ['Russia', 7],
         'KZ' => ['Kazakistan', 7],
         'LA' => ['Laos', 856],
         'LB' => ['Libano', 961],
@@ -149,7 +155,6 @@ class DialCodes
         'MC' => ['Monaco', 377],
         'MD' => ['Moldavia', 373],
         'ME' => ['Montenegro', 382],
-        'MF' => ['Saint-Martin', 590],
         'MG' => ['Madagascar', 261],
         'MH' => ['Isole Marshall', 692],
         'MK' => ['Macedonia del Nord', 389],
@@ -198,7 +203,6 @@ class DialCodes
         'RE' => ['Riunione', 262],
         'RO' => ['Romania', 40],
         'RS' => ['Serbia', 381],
-        'RU' => ['Russia', 7],
         'RW' => ['Ruanda', 250],
         'SA' => ['Arabia Saudita', 966],
         'SB' => ['Isole Salomone', 677],
@@ -261,15 +265,23 @@ class DialCodes
         return self::CODES;
     }
 
-    /** The dial code for an ISO country, null when unknown. */
-    public static function dial(?string $iso): ?int
+    /** The dial code for an ISO country, null when unknown or not a string. */
+    public static function dial(mixed $iso): ?int
     {
-        return self::CODES[$iso ?? ''][1] ?? null;
+        return self::CODES[is_string($iso) ? $iso : ''][1] ?? null;
     }
 
-    /** Two Unicode regional indicator symbols for an ISO country code. */
-    public static function emoji(string $iso): string
+    /**
+     * Two Unicode regional indicator symbols for an ISO country code.
+     * Only ever called with the keys of {@see CODES}; a malformed input
+     * degrades to an empty flag.
+     */
+    public static function emoji(mixed $iso): string
     {
+        if (! is_string($iso) || ! preg_match('/^[A-Z]{2}$/', $iso)) {
+            return '';
+        }
+
         return implode('', array_map(
             fn (string $letter): string => mb_chr(0x1F1E6 + ord($letter) - ord('A')),
             mb_str_split($iso),

@@ -129,6 +129,17 @@ class CustomerForm
                 ->prefix(fn (Get $get) => DialCodes::prefix($get('phone_country')))
                 ->dehydrateStateUsing(fn (Get $get, $state) => PhoneNumber::compose($get('phone_country'), $state))
                 ->rule(fn (Get $get) => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                    // The validation runs on the composed value — the same
+                    // string the dehydration will store (#227, #230).
+                    $stripped = PhoneNumber::strip($value);
+
+                    if ($stripped === null) {
+                        // Only separators: required already covers blank input.
+                        $fail('Inserisci il numero dopo il prefisso selezionato.');
+
+                        return;
+                    }
+
                     $composed = PhoneNumber::compose($get('phone_country'), $value);
 
                     if ($composed !== null && preg_match('/^\+[1-9]\d{6,14}$/', $composed)) {
@@ -136,15 +147,27 @@ class CustomerForm
                     }
 
                     // Distinguish the operator-facing causes of the failure.
-                    $stripped = PhoneNumber::strip($value);
-
-                    if ($stripped !== null && str_starts_with($stripped, '+')) {
+                    if (str_starts_with($stripped, '+')) {
                         $fail('Inserisci il numero in formato internazionale (E.164), es. +393331234567.');
-                    } elseif ($stripped !== null && ! preg_match('/^\d{6,15}$/', $stripped)) {
-                        $fail('Inserisci solo cifre (da 6 a 15) dopo il prefisso selezionato.');
-                    } else {
-                        $fail('Seleziona il paese per il prefisso del numero.');
+
+                        return;
                     }
+
+                    if (! preg_match('/^\d{6,15}$/', $stripped)) {
+                        $fail('Inserisci solo cifre (da 6 a 15) dopo il prefisso selezionato.');
+
+                        return;
+                    }
+
+                    if ($get('phone_country') === null) {
+                        $fail('Seleziona il paese per il prefisso del numero.');
+
+                        return;
+                    }
+
+                    // Digits and a country are fine: the composition exceeded
+                    // the E.164 length limit for that prefix.
+                    $fail('Il numero è troppo lungo per il prefisso selezionato.');
                 }),
         ];
     }

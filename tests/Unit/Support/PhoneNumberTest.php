@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Support\DialCodes;
 use App\Support\PhoneNumber;
 
 test('the national number is composed with the selected country dial code', function () {
@@ -47,12 +48,16 @@ test('a known prefix is split back into country and national number', function (
         ->and(PhoneNumber::split('+493012345678'))->toBe(['DE', '3012345678']);
 });
 
-test('the shared dial code 1 resolves to a NANP country', function () {
-    [$country, $national] = PhoneNumber::split('+15551234567');
-
-    expect($country)->toBe('US')
-        ->and($national)->toBe('5551234567');
-});
+test('shared dial codes resolve to the representative country', function (string $e164, string $iso) {
+    expect(PhoneNumber::split($e164)[0])->toBe($iso);
+})->with([
+    '1 -> US' => ['+15551234567', 'US'],
+    '7 -> RU' => ['+74951234567', 'RU'],
+    '358 -> FI' => ['+358401234567', 'FI'],
+    '590 -> GP' => ['+590590123456', 'GP'],
+    '44 -> GB' => ['+442012345678', 'GB'],
+    '39 -> IT' => ['+393331234567', 'IT'],
+]);
 
 test('an unknown prefix stays intact with an empty country', function () {
     expect(PhoneNumber::split('+8991234567'))->toBe([null, '+8991234567']);
@@ -60,4 +65,15 @@ test('an unknown prefix stays intact with an empty country', function () {
 
 test('a null phone falls back to the italian default with an empty national number', function () {
     expect(PhoneNumber::split(null))->toBe(['IT', null]);
+});
+
+test('crafted non-string payloads fail closed', function () {
+    expect(PhoneNumber::compose('IT', ['x']))->toBeNull()
+        ->and(PhoneNumber::compose(['x'], '3331234567'))->toBeNull()
+        ->and(PhoneNumber::split(['x']))->toBe([null, null])
+        ->and(DialCodes::dial(['x']))->toBeNull();
+});
+
+test('composition fails closed on a bare 00', function () {
+    expect(PhoneNumber::compose('IT', '00'))->toBeNull();
 });

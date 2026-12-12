@@ -14,7 +14,7 @@ class PhoneNumber
      * country's dial code and nothing else is ever inferred — a foreign
      * number can never get silently italianized.
      */
-    public static function compose(?string $country, ?string $value): ?string
+    public static function compose(mixed $country, mixed $value): ?string
     {
         $digits = self::strip($value);
 
@@ -47,9 +47,20 @@ class PhoneNumber
      *
      * @return array{0: ?string, 1: ?string}
      */
-    public static function split(?string $e164): array
+    public static function split(mixed $e164): array
     {
         if ($e164 === null) {
+            // The form default: the Italian selector stays visible.
+            return ['IT', null];
+        }
+
+        if (! is_string($e164)) {
+            // Crafted Livewire payloads can carry arrays where a string is
+            // expected: fail closed to an empty pair, never a TypeError.
+            return [null, null];
+        }
+
+        if ($e164 === '') {
             // The form default: the Italian selector stays visible.
             return ['IT', null];
         }
@@ -83,9 +94,11 @@ class PhoneNumber
      * Unicode variants that come with address-book pastes — parentheses,
      * dashes and dots). No prefix inference happens here.
      */
-    public static function strip(?string $value): ?string
+    public static function strip(mixed $value): ?string
     {
-        if ($value === null) {
+        if (! is_string($value)) {
+            // Crafted Livewire payloads can carry arrays where a string is
+            // expected: fail closed to null instead of a TypeError.
             return null;
         }
 
