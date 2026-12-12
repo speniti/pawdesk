@@ -255,6 +255,9 @@ class AppointmentCalendar extends Calendar
         return parent::parseOptions($options);
     }
 
+    // The $model parameter is not used — the service always saves
+    // appointments — but the signature is dictated by the plugin trait
+    // (vendor InteractsWithCalendarActions::save) and must not be narrowed.
     protected function save(array $data, string $model): Model|false
     {
         // The booking logic lives in the shared service (#232): the calendar

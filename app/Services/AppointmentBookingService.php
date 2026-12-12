@@ -10,6 +10,8 @@ use App\Models\Pet;
 use App\Models\Service;
 use App\Models\Tenant;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
+use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -48,9 +50,30 @@ class AppointmentBookingService
 
         $tenant = $this->tenant();
 
-        $pet = isset($data['pet_id'])
-            ? Pet::where('tenant_id', $tenant->id)->find($data['pet_id'])
-            : null;
+        // The pet must belong to the customer the appointment is booked
+        // for. The form's option filters only constrain what the UI can
+        // select: this lookup is the write boundary, so a pet of another
+        // customer (same tenant) or of another tenant is rejected here.
+        // Mirrors the widget's status-transition guard: notify, then halt
+        // before any write.
+        $pet = null;
+
+        if (isset($data['pet_id'])) {
+            $pet = Pet::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('customer_id', $data['customer_id'])
+                ->find($data['pet_id']);
+
+            if ($pet === null) {
+                Notification::make()
+                    ->title('Animale non valido')
+                    ->body("L'animale selezionato non appartiene al cliente dell'appuntamento.")
+                    ->danger()
+                    ->send();
+
+                throw new Halt;
+            }
+        }
 
         if (! empty($serviceIds) && isset($data['start_time'])) {
             $data['end_time'] = $this->calculateEndTime($data['start_time'], $serviceIds, $pet);

@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Enums\Size;
+use App\Filament\Resources\Customers\Actions\BookAppointment;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Resources\Customers\Pages\ViewCustomer;
 use App\Models\Appointment;
@@ -50,15 +52,17 @@ test('the customer page books an appointment with the record prefilled', functio
         ])
         ->callMountedAction()
         ->assertHasNoFormErrors()
-        ->assertNotified();
+        ->assertNotified('Appuntamento prenotato');
 
     $appointment = Appointment::query()->latest('id')->first();
 
     expect($appointment)
         ->not->toBeNull()
         ->customer_id->toBe($customer->id)
+        ->pet_id->toBe($pet->id)
         ->tenant_id->toBe($this->tenant->id)
-        ->start_time->format('H:i')->toBe('10:00')
+        ->status->toBe(AppointmentStatus::Requested)
+        ->start_time->format('Y-m-d H:i')->toBe($start->format('Y-m-d H:i'))
         ->end_time->format('H:i')->toBe('11:15')
         ->and($appointment->services()->first()?->pivot->applied_price)->toBe(3500)
         ->and($appointment->services()->first()?->pivot->duration_minutes)->toBe(75);
@@ -142,7 +146,7 @@ test('an inconsistent customer and pet pair is rejected by the form', function (
     expect(Appointment::query()->count())->toBe(0);
 });
 
-test('a tampered customer in the form state never moves the booking away from the record', function () {
+test('a tampered same-tenant pair is rejected before any write', function () {
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
     $other = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
     $otherPet = Pet::factory()->create(['customer_id' => $other->id, 'tenant_id' => $this->tenant->id]);
@@ -150,9 +154,12 @@ test('a tampered customer in the form state never moves the booking away from th
     bootFilamentPanelAs($this->admin, $this->tenant);
     $start = now()->addDay()->setTime(10, 0);
 
-    // A same-tenant customer passes the form validations (exists within
-    // the tenant scope, its own pet among the options): the action must
-    // still write the record's customer, never the state's.
+    // A same-tenant customer passes the form validations (the customer
+    // field is disabled so not dehydrated; the pair customer B + pet of B
+    // is consistent with the tampered state, so both selects accept it).
+    // The write boundary is the service: the pet must belong to the
+    // customer the appointment is booked for, so the pair is rejected
+    // instead of storing a mismatched booking.
     Livewire::test(ViewCustomer::class, ['record' => $customer->id])
         ->mountAction('create')
         ->fillForm([
@@ -162,12 +169,23 @@ test('a tampered customer in the form state never moves the booking away from th
             'end_time' => $start->copy()->addHour()->format('Y-m-d H:i'),
         ])
         ->callMountedAction()
-        ->assertHasNoFormErrors();
+        ->assertNotified('Animale non valido');
 
-    $appointment = Appointment::query()->latest('id')->first();
+    expect(Appointment::query()->count())->toBe(0);
+});
 
-    expect($appointment)
-        ->not->toBeNull()
-        ->customer_id->toBe($customer->id)
-        ->tenant_id->toBe($this->tenant->id);
+test('the booking action requires the appointment create permission', function () {
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $otherTenant = Tenant::factory()->create();
+    $outsider = User::factory()->admin()->forTenant($otherTenant)->create();
+
+    // The action-level gate is defense in depth: both surfaces already
+    // require the same staff-and-membership predicate through their page
+    // policies, so a non-member cannot reach them to observe the hidden
+    // action end-to-end. The wiring is pinned at the action itself.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+    expect(BookAppointment::make()->isAuthorized())->toBeTrue();
+
+    bootFilamentPanelAs($outsider, $this->tenant);
+    expect(BookAppointment::make()->isAuthorized())->toBeFalse();
 });
