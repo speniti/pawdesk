@@ -166,6 +166,13 @@ test('editing a customer with an unknown prefix keeps the number intact', functi
         'phone' => '+8991234567',
     ]);
 
+    // A regular Italian customer proves the negative case is really
+    // exercised: a different record, a different id.
+    $italian = Customer::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'phone' => '+393331234567',
+    ]);
+
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     Livewire::test(EditCustomer::class, ['record' => $customer->id])
@@ -176,9 +183,11 @@ test('editing a customer with an unknown prefix keeps the number intact', functi
         ->assertFormFieldExists('phone_country', fn ($field) => ! $field->isHidden())
         ->assertSee('Numero internazionale non riconosciuto');
 
-    // The hint is scoped to the unknown-prefix situation: a regular Italian
-    // edit never sees it.
-    Livewire::test(EditCustomer::class, ['record' => $customer])
+    Livewire::test(EditCustomer::class, ['record' => $italian->id])
+        ->assertSchemaStateSet([
+            'phone_country' => 'IT',
+            'phone' => '3331234567',
+        ])
         ->assertDontSee('Numero internazionale non riconosciuto');
 });
 
@@ -210,8 +219,15 @@ test('choosing the country deduplicates a pasted same-prefix number', function (
         ->callAction(TestAction::make('revealCountry')->schemaComponent('phone'))
         ->set('data.phone_country', 'IT');
 
-    $component->assertSchemaStateSet(['phone' => '333 123 4567']);
+    $component->assertSchemaStateSet(['phone' => '333 123 4567'])
+        // Picking Italy again hides the selector: the visibility derives
+        // from the value itself (auto-hide, #231).
+        ->assertFormFieldExists('phone_country', fn ($field) => $field->isHidden());
 
+    // A pasted foreign number never gets deduplicated: DE does not match
+    // the '+44' prefix, so the display stays untouched. The explicit set()
+    // is the real Livewire update that triggers the dedup hook (fillForm
+    // disables the state-update hooks for testing).
     $component->fillForm([
         'first_name' => 'Fabio',
         'last_name' => 'Conti',
@@ -219,7 +235,8 @@ test('choosing the country deduplicates a pasted same-prefix number', function (
         'phone' => '+44 20 1234 5678',
     ])
         ->set('data.phone_country', 'DE')
-        ->assertSchemaStateSet(['phone' => '+44 20 1234 5678']);
+        ->assertSchemaStateSet(['phone' => '+44 20 1234 5678'])
+        ->assertFormFieldExists('phone_country', fn ($field) => ! $field->isHidden());
 });
 
 test('saving from the edit form recomposes the number', function () {

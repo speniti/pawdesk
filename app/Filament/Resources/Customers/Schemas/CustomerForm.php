@@ -151,7 +151,11 @@ class CustomerForm
 
                     $position = mb_strpos($raw, $dial);
 
-                    if ($position !== false) {
+                    // str_starts_with over the raw string: only a prefix in
+                    // the very head of the input is a true duplicate — the
+                    // dial appearing later in the raw is never a reason to
+                    // cut anything.
+                    if (str_starts_with($raw, $dial) && $position !== false) {
                         $set('phone', mb_trim(mb_substr($raw, $position + mb_strlen($dial))));
                     }
                 }),
@@ -211,7 +215,7 @@ class CustomerForm
                         return;
                     }
 
-                    if ($get('phone_country') === null) {
+                    if (! is_string($get('phone_country'))) {
                         $fail('Seleziona il paese per il prefisso del numero.');
 
                         return;
