@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Customers\Schemas;
 
+use App\Support\PhoneNumber;
+use Closure;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -92,13 +94,23 @@ class CustomerForm
 
             'phone' => TextInput::make('phone')
                 ->label('Telefono')
-                ->tel()
+                // type('tel') keeps the mobile keyboard without the
+                // validation regex that tel() would inject — the real
+                // validation is the normalized E.164 rule below.
+                ->type('tel')
                 ->required()
                 ->maxLength(50)
-                ->regex('/^\+[1-9]\d{6,14}$/')
-                ->validationMessages([
-                    'regex' => 'Inserisci il numero in formato internazionale (E.164), es. +393331234567.',
-                ]),
+                // Validate the normalized form so the operator can type the
+                // number with the separators they have on the caller ID; the
+                // same helper then stores exactly what was validated (#227).
+                ->dehydrateStateUsing(fn ($state) => PhoneNumber::normalize($state))
+                ->rule(fn () => function (string $attribute, mixed $value, Closure $fail): void {
+                    $normalized = PhoneNumber::normalize($value);
+
+                    if ($normalized === null || ! preg_match('/^\+[1-9]\d{6,14}$/', $normalized)) {
+                        $fail('Inserisci il numero in formato internazionale (E.164), es. +393331234567.');
+                    }
+                }),
         ];
     }
 }
