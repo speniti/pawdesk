@@ -179,7 +179,7 @@ class CustomerForm
                 ->suffixAction(
                     Action::make('revealCountry')
                         ->label('Cambia prefisso')
-                        ->icon(Heroicon::OutlinedLanguage)
+                        ->icon(Heroicon::OutlinedGlobeEuropeAfrica)
                         ->hidden(fn (Get $get) => $get('phone_country') !== 'IT')
                         ->action(fn (Set $set) => $set('phone_country', null)),
                 )
