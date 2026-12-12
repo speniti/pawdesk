@@ -301,7 +301,7 @@ class DialCodes
     }
 
     /** The E.164 prefix ("+39") for an ISO country, null when unknown. */
-    public static function prefix(?string $iso): ?string
+    public static function prefix(mixed $iso): ?string
     {
         $dial = self::dial($iso);
 

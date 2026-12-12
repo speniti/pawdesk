@@ -71,7 +71,8 @@ test('crafted non-string payloads fail closed', function () {
     expect(PhoneNumber::compose('IT', ['x']))->toBeNull()
         ->and(PhoneNumber::compose(['x'], '3331234567'))->toBeNull()
         ->and(PhoneNumber::split(['x']))->toBe([null, null])
-        ->and(DialCodes::dial(['x']))->toBeNull();
+        ->and(DialCodes::dial(['x']))->toBeNull()
+        ->and(DialCodes::prefix(['x']))->toBeNull();
 });
 
 test('composition fails closed on a bare 00', function () {
