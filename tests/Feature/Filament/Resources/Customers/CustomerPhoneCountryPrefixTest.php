@@ -65,6 +65,34 @@ test('the italian prefix is the visible default', function () {
         ->phone->toBe('+393331234567');
 });
 
+test('the country selector is hidden on the italian default', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(CreateCustomer::class)
+        ->assertFormFieldExists('phone_country', fn ($field) => $field->isHidden())
+        ->assertActionVisible(TestAction::make('revealCountry')->schemaComponent('phone'));
+});
+
+test('the reveal action empties the country and shows the selector', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $component = Livewire::test(CreateCustomer::class)
+        ->callAction(TestAction::make('revealCountry')->schemaComponent('phone'));
+
+    $component->assertSchemaStateSet(['phone_country' => null])
+        ->assertFormFieldExists('phone_country', fn ($field) => ! $field->isHidden())
+        ->assertActionHidden(TestAction::make('revealCountry')->schemaComponent('phone'));
+});
+
+test('choosing italy hides the selector again', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(CreateCustomer::class)
+        ->callAction(TestAction::make('revealCountry')->schemaComponent('phone'))
+        ->fillForm(['phone_country' => 'IT'])
+        ->assertFormFieldExists('phone_country', fn ($field) => $field->isHidden());
+});
+
 test('a full international paste keeps its own prefix', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
@@ -144,7 +172,54 @@ test('editing a customer with an unknown prefix keeps the number intact', functi
         ->assertSchemaStateSet([
             'phone_country' => null,
             'phone' => '+8991234567',
-        ]);
+        ])
+        ->assertFormFieldExists('phone_country', fn ($field) => ! $field->isHidden())
+        ->assertSee('Numero internazionale non riconosciuto');
+
+    // The hint is scoped to the unknown-prefix situation: a regular Italian
+    // edit never sees it.
+    Livewire::test(EditCustomer::class, ['record' => $customer])
+        ->assertDontSee('Numero internazionale non riconosciuto');
+});
+
+test('editing a customer with a foreign prefix reveals the selector pre-selected', function () {
+    $customer = Customer::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'phone' => '+33612345678',
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(EditCustomer::class, ['record' => $customer->id])
+        ->assertSchemaStateSet(['phone_country' => 'FR'])
+        ->assertFormFieldExists('phone_country', fn ($field) => ! $field->isHidden());
+});
+
+test('choosing the country deduplicates a pasted same-prefix number', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // Paste the full Italian number, then reveal and pick Italy: the exact
+    // '+39' prefix is removed from the display because compose would add it
+    // back bit-identically. A different country never touches the paste.
+    $component = Livewire::test(CreateCustomer::class)
+        ->fillForm([
+            'first_name' => 'Fabio',
+            'last_name' => 'Conti',
+            'phone' => '+39 333 123 4567',
+        ])
+        ->callAction(TestAction::make('revealCountry')->schemaComponent('phone'))
+        ->set('data.phone_country', 'IT');
+
+    $component->assertSchemaStateSet(['phone' => '333 123 4567']);
+
+    $component->fillForm([
+        'first_name' => 'Fabio',
+        'last_name' => 'Conti',
+        'phone_country' => 'FR',
+        'phone' => '+44 20 1234 5678',
+    ])
+        ->set('data.phone_country', 'DE')
+        ->assertSchemaStateSet(['phone' => '+44 20 1234 5678']);
 });
 
 test('saving from the edit form recomposes the number', function () {

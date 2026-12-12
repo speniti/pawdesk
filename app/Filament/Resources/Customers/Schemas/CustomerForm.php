@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Customers\Schemas;
 use App\Support\DialCodes;
 use App\Support\PhoneNumber;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
@@ -15,6 +16,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\FusedGroup;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Validation\Rules\Unique;
@@ -43,11 +45,21 @@ class CustomerForm
                         $essentials['email'],
 
                         // The fused prefix + number pair keeps both on one
-                        // row, the idiom for phone selectors.
+                        // row, the idiom for phone selectors. The group
+                        // label is the only visible label: the children
+                        // render inside plain-field-wrappers (sr-only) —
+                        // which is also why the unknown-prefix hint lives
+                        // on the group: a child helper text would never
+                        // render inside the plain wrapper.
                         FusedGroup::make([
                             $essentials['phone_country'],
                             $essentials['phone'],
-                        ]),
+                        ])
+                            ->label('Telefono')
+                            ->helperText(fn (Get $get) => $get('phone_country') === null
+                                && str_starts_with((string) PhoneNumber::strip($get('phone')), '+')
+                                ? 'Numero internazionale non riconosciuto: scegli il paese o lascia invariato.'
+                                : null),
 
                         Geocoder::make('address')
                             ->label('Indirizzo')
@@ -106,6 +118,9 @@ class CustomerForm
             // The country selector (#230) frees the operator from knowing
             // the ITU dial codes: the visible Italian default covers the
             // common case and the stored number stays canonical E.164.
+            // Progressive disclosure (#231): it only appears when the value
+            // itself differs from Italy — the reveal action empties it,
+            // choosing "Italia" hides it again.
             'phone_country' => Select::make('phone_country')
                 ->label('Prefisso')
                 ->options(DialCodes::options())
@@ -113,7 +128,33 @@ class CustomerForm
                 ->preload()
                 ->live()
                 ->default('IT')
-                ->dehydrated(false),
+                ->dehydrated(false)
+                ->hidden(fn (Get $get) => $get('phone_country') === 'IT')
+                ->afterStateUpdated(function (Set $set, Get $get, $state): void {
+                    // Deduplicate the display when the number already starts
+                    // with the newly chosen dial code: cutting the exact
+                    // duplicated prefix keeps the recomposed value
+                    // bit-identical. A different dial (a pasted foreign
+                    // number) is never touched.
+                    $raw = $get('phone');
+
+                    if (! is_string($raw)) {
+                        return;
+                    }
+
+                    $stripped = PhoneNumber::strip($raw);
+                    $dial = DialCodes::prefix($state);
+
+                    if ($stripped === null || $dial === null || ! str_starts_with($stripped, $dial)) {
+                        return;
+                    }
+
+                    $position = mb_strpos($raw, $dial);
+
+                    if ($position !== false) {
+                        $set('phone', mb_trim(mb_substr($raw, $position + mb_strlen($dial))));
+                    }
+                }),
 
             'phone' => TextInput::make('phone')
                 ->label('Telefono')
@@ -127,6 +168,17 @@ class CustomerForm
                 // stored E.164 number; the same helper validates what is
                 // stored (#227, #230).
                 ->prefix(fn (Get $get) => DialCodes::prefix($get('phone_country')))
+                // Progressive disclosure (#231): the reveal button appears
+                // only while the Italian default is in place; once a
+                // different country is picked the selector itself is the
+                // affordance and the button disappears.
+                ->suffixAction(
+                    Action::make('revealCountry')
+                        ->label('Cambia prefisso')
+                        ->icon(Heroicon::OutlinedLanguage)
+                        ->hidden(fn (Get $get) => $get('phone_country') !== 'IT')
+                        ->action(fn (Set $set) => $set('phone_country', null)),
+                )
                 ->dehydrateStateUsing(fn (Get $get, $state) => PhoneNumber::compose($get('phone_country'), $state))
                 ->rule(fn (Get $get) => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
                     // The validation runs on the composed value — the same
