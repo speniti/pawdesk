@@ -94,13 +94,10 @@ class CustomerForm
 
             'phone' => TextInput::make('phone')
                 ->label('Telefono')
-                // tel() injects its own regex that rejects formats like
-                // "(+39) ...": the real validation is the normalized E.164
-                // rule below, so the built-in one is reduced to an
-                // always-true pattern. tel() itself is kept for the mobile
-                // keyboard.
-                ->tel()
-                ->telRegex('/^.*$/u')
+                // type('tel') keeps the mobile keyboard without the
+                // validation regex that tel() would inject — the real
+                // validation is the normalized E.164 rule below.
+                ->type('tel')
                 ->required()
                 ->maxLength(50)
                 // Validate the normalized form so the operator can type the

@@ -20,7 +20,9 @@ class PhoneNumber
             return null;
         }
 
-        $digits = preg_replace('/[\s.\-()]/', '', $value);
+        // The u flag makes \s cover Unicode whitespace (NBSP and friends
+        // come with pastes from address books and dialers).
+        $digits = preg_replace('/[\s.\-()]/u', '', $value);
 
         if ($digits === null) {
             return null;
