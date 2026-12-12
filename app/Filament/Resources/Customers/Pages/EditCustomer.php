@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Customers\Pages;
 use App\Filament\Resources\Customers\Actions\Communication;
 use App\Filament\Resources\Customers\Actions\SendPrivacyPolicy;
 use App\Filament\Resources\Customers\CustomerResource;
+use App\Support\PhoneNumber;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
@@ -34,5 +35,16 @@ class EditCustomer extends EditRecord
                 ->tooltip('Altre Azioni')
                 ->icon('heroicon-m-ellipsis-vertical'),
         ];
+    }
+
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        // The phone field is a country selector + national number pair
+        // (#230): the stored E.164 number is split for display. An unknown
+        // prefix empties the selector and keeps the number whole, so no
+        // wrong prefix is ever shown.
+        [$data['phone_country'], $data['phone']] = PhoneNumber::split($data['phone'] ?? null);
+
+        return $data;
     }
 }

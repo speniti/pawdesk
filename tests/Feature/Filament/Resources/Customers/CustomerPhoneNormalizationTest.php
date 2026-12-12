@@ -52,16 +52,29 @@ test('phone is normalized from human formatting on save', function (string $inpu
 test('a number that cannot normalize to E.164 is rejected', function (string $input) {
     $component = createCustomerWithPhone($input);
 
-    // No auto-append of the Italian prefix: a foreign number without '+'
-    // must not get silently italianized, so the operator fixes the input.
-    // '+0039...' has a plus in the wrong place and stays rejected too.
+    // A bare national number is no longer an error case: the country
+    // selector composes it (#230). A plus in the wrong place — '+0039...'
+    // — stays rejected: the number is not E.164 and no auto-append ever
+    // italianizes a typed prefix.
     $component->assertHasFormErrors(['phone']);
 
     expect(Customer::query()->where('first_name', 'Paolo')->first())->toBeNull();
 })->with([
-    'no international prefix' => ['333 123 4567'],
     'plus before the 00 prefix' => ['+0039 333 123 4567'],
 ]);
+
+test('a bare national number is composed with the italian default prefix', function () {
+    // The #230 feature: the operator never types the international prefix.
+    $component = createCustomerWithPhone('333 123 4567');
+
+    $component->assertHasNoFormErrors();
+
+    $customer = Customer::query()->where('first_name', 'Paolo')->first();
+
+    expect($customer)
+        ->not->toBeNull()
+        ->phone->toBe('+393331234567');
+});
 
 test('the inline appointment creation normalizes the phone too', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
