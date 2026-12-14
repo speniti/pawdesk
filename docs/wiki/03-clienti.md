@@ -4,13 +4,17 @@ Anagrafica dei clienti del salone: recapiti, note, consensi privacy, animali e t
 
 ## Creare un cliente
 
-Il bottone **Nuovo cliente** sta nella pagina **Clienti** e in cima al calendario: apre una finestra laterale con un wizard in tre step, pensato per registrare un cliente nuovo — animale e prima visita compresi — mentre è al telefono. Ogni step dopo il primo è facoltativo: registrare solo l'anagrafica è un esito previsto, non un work-around.
+Da **Clienti** premi **Nuovo cliente**: il form registra i dati anagrafici.
 
-1. **Cliente** — **Nome** e **Cognome** obbligatori; **Email** facoltativa (se compilata, non può essere già usata da un altro cliente del salone); **Telefono** obbligatorio, con prefisso paese selezionabile (formato E.164, es. `+393331234567`); **Indirizzo** cerca e seleziona dalla mappa; **Note** facoltative.
-2. **Animale** *(facoltativo)* — nome, specie, sesso, taglia e manto: compila questo step solo se vuoi registrare subito un animale.
-3. **Prenotazione** *(facoltativa)* — scegli **servizi**, **inizio** (la fine è calcolata automaticamente) e toelettatore: senza servizi la prenotazione non avviene e restano registrati solo i dati; l'appuntamento nasce nello stato **Richiesto**.
+- **Nome** e **Cognome** obbligatori;
+- **Email** facoltativa — se compilata, non può essere già usata da un altro cliente del salone;
+- **Telefono** obbligatorio, con prefisso paese selezionabile (formato E.164, es. `+393331234567`);
+- **Indirizzo** cerca e seleziona dalla mappa;
+- **Note** facoltative.
 
-Premi **Registra**: cliente, animale e prenotazione vengono salvati insieme — la notifica di conferma dice cosa è stato registrato, e se hai prenotato l'appuntamento compare subito sul calendario. Puoi completare indirizzo, note e dettagli dell'animale in seguito dalle rispettive pagine.
+Premi **Crea** per salvare: animale e appuntamenti si aggiungono in seguito dalle rispettive schede.
+
+Per un cliente alla **prima visita**, il bottone **Nuovo cliente** in cima al [calendario](./02-calendario-e-appuntamenti.md) apre un wizard in una finestra laterale che registra cliente, animale e primo appuntamento insieme — ogni step dopo il primo è facoltativo (fermarsi all'anagrafica è un esito previsto).
 
 ## La tabella
 

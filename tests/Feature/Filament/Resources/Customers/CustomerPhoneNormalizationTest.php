@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Filament\Resources\Customers\Pages\ListCustomers;
+use App\Filament\Resources\Customers\Pages\CreateCustomer;
 use App\Models\Customer;
 use App\Models\Tenant;
 use App\Models\User;
@@ -19,16 +19,13 @@ function createCustomerWithPhone(string $phone): Testable
 {
     bootFilamentPanelAs(test()->admin, test()->tenant);
 
-    // The first-visit wizard action is the only customer creation surface
-    // since the full-page form was replaced (rework ruling on #240).
-    return Livewire::test(ListCustomers::class)
-        ->mountAction('newCustomer')
+    return Livewire::test(CreateCustomer::class)
         ->fillForm([
             'first_name' => 'Paolo',
             'last_name' => 'Neri',
             'phone' => $phone,
         ])
-        ->callMountedAction();
+        ->call('create');
 }
 
 test('phone is normalized from human formatting on save', function (string $input, string $expected) {
@@ -59,7 +56,7 @@ test('a number that cannot normalize to E.164 is rejected', function (string $in
     // selector composes it (#230). A plus in the wrong place — '+0039...'
     // — stays rejected: the number is not E.164 and no auto-append ever
     // italianizes a typed prefix.
-    $component->assertHasActionErrors(['phone']);
+    $component->assertHasFormErrors(['phone']);
 
     expect(Customer::query()->where('first_name', 'Paolo')->first())->toBeNull();
 })->with([

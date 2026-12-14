@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Resources\Customers\Pages\CreateCustomer;
 use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Models\Customer;
@@ -31,14 +32,11 @@ test('user with access can view customer list', function (User $user) {
     'staff' => fn () => test()->staff,
 ]);
 
-test('user with access can open the new customer wizard', function (User $user) {
+test('user with access can view create customer page', function (User $user) {
     actingAs($user);
     bootFilamentPanel($this->tenant);
 
-    // The create page is gone (rework ruling on #240, 14/12/2026): the
-    // wizard action is the creation surface and its gate is the same
-    // CustomerPolicy::create this file covers.
-    Livewire::test(ListCustomers::class)->assertActionVisible('newCustomer');
+    Livewire::test(CreateCustomer::class)->assertOk();
 })->with([
     'admin' => fn () => test()->admin,
     'staff' => fn () => test()->staff,

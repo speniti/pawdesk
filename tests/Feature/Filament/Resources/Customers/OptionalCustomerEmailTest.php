@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\NotificationStatus;
+use App\Filament\Resources\Customers\Pages\CreateCustomer;
 use App\Filament\Resources\Customers\Pages\EditCustomer;
-use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Models\Customer;
 use App\Models\Tenant;
 use App\Models\User;
@@ -23,13 +23,13 @@ beforeEach(function () {
 test('a customer can be created without an email', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(ListCustomers::class)->mountAction('newCustomer')
+    Livewire::test(CreateCustomer::class)
         ->fillForm([
             'first_name' => 'Anna',
             'last_name' => 'Neri',
             'phone' => '+393331234567',
         ])
-        ->callMountedAction()
+        ->call('create')
         ->assertHasNoFormErrors();
 
     $customer = Customer::query()->where('first_name', 'Anna')->first();
@@ -43,7 +43,7 @@ test('a customer can be created without an email', function () {
 test('a typed-then-cleared email is stored as null, not an empty string', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(ListCustomers::class)->mountAction('newCustomer')
+    Livewire::test(CreateCustomer::class)
         ->fillForm([
             'first_name' => 'Anna',
             'last_name' => 'Neri',
@@ -51,7 +51,7 @@ test('a typed-then-cleared email is stored as null, not an empty string', functi
             'email' => 'annuleri@example.com',
         ])
         ->fillForm(['email' => null])
-        ->callMountedAction()
+        ->call('create')
         ->assertHasNoFormErrors();
 
     $customer = Customer::query()->where('first_name', 'Anna')->first();
@@ -93,15 +93,15 @@ test('duplicate emails within a tenant are still rejected', function () {
 
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(ListCustomers::class)->mountAction('newCustomer')
+    Livewire::test(CreateCustomer::class)
         ->fillForm([
             'first_name' => 'Marco',
             'last_name' => 'Bianchi',
             'phone' => '+393337654321',
             'email' => 'duplicata@example.com',
         ])
-        ->callMountedAction()
-        ->assertHasActionErrors(['email']);
+        ->call('create')
+        ->assertHasFormErrors(['email']);
 });
 
 test('two email-less customers can coexist in the same tenant', function () {
@@ -112,13 +112,13 @@ test('two email-less customers can coexist in the same tenant', function () {
 
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(ListCustomers::class)->mountAction('newCustomer')
+    Livewire::test(CreateCustomer::class)
         ->fillForm([
             'first_name' => 'Luca',
             'last_name' => 'Verdi',
             'phone' => '+393330001112',
         ])
-        ->callMountedAction()
+        ->call('create')
         ->assertHasNoFormErrors();
 
     expect(Customer::query()->whereNull('email')->where('tenant_id', $this->tenant->id)->count())->toBe(2);

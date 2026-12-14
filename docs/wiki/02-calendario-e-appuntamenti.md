@@ -26,7 +26,7 @@ Tre punti di partenza per prenotare, più il wizard per un cliente nuovo:
 - **Dal calendario** — clicca su uno slot libero: **Inizio** e **Fine** arrivano già impostati sullo slot;
 - **Dalla scheda del cliente** — bottone **Prenota**: il cliente è già selezionato, scegli solo l'animale;
 - **Dalla scheda dell'animale** — bottone **Prenota**: cliente e animale sono già selezionati e bloccati, e l'elenco dei servizi è già filtrato per il suo tipo di pelo;
-- **Dal wizard "Nuovo cliente"** — per un cliente alla prima visita: il bottone **Nuovo cliente** sta in cima al calendario e nella pagina [Clienti](./03-clienti.md), e apre una finestra laterale dove registri cliente, animale e prenotazione insieme; se prenoti, l'appuntamento compare subito sulla griglia.
+- **Dal wizard "Nuovo cliente"** — per un cliente alla prima visita: il bottone **Nuovo cliente** sta in cima al calendario e apre una finestra laterale dove registri cliente, animale e prenotazione insieme; ogni step dopo il primo è facoltativo, e se prenoti l'appuntamento compare subito sulla griglia.
 
 Dal pannello in poi il form è identico:
 

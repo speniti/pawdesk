@@ -7,8 +7,8 @@ use App\Enums\Coat;
 use App\Enums\Size;
 use App\Enums\Species;
 use App\Filament\Resources\Customers\Actions\FirstVisitWizard;
-use App\Filament\Resources\Customers\Pages\EditCustomer;
-use App\Filament\Resources\Customers\Pages\ListCustomers;
+use App\Filament\Resources\Customers\Pages\CreateCustomer;
+use App\Filament\Widgets\AppointmentCalendar;
 use App\Models\Appointment;
 use App\Models\Customer;
 use App\Models\Pet;
@@ -29,7 +29,9 @@ beforeEach(function () {
 
     $this->boot = fn () => bootFilamentPanelAs($this->admin, $this->tenant);
 
-    $this->mountWizard = fn (): \Livewire\Features\SupportTesting\Testable => Livewire::test(ListCustomers::class)
+    // Ruling 2 on #240 (14/12/2026): the calendar toolbar is the wizard's
+    // single surface — the customers page records anagraphic data only.
+    $this->mountWizard = fn (): \Livewire\Features\SupportTesting\Testable => Livewire::test(AppointmentCalendar::class)
         ->mountAction('newCustomer');
 });
 
@@ -104,10 +106,7 @@ test('the wizard creates only the customer when the other steps are left empty',
         ])
         ->callMountedAction()
         ->assertHasNoFormErrors()
-        ->assertNotified('Cliente registrato')
-        // The list-surface branch of the action's after() hook: the table
-        // must show the new record without a manual reload.
-        ->assertDispatched('$refresh');
+        ->assertNotified('Cliente registrato');
 
     $customer = Customer::query()->where('last_name', 'Neri')->first();
 
@@ -249,15 +248,16 @@ test('the optional steps announce themselves as optional', function () {
     // marker on the next button): the description is the visible contract
     // that the "solo anagrafica" outcome exists. This is the affordance the
     // product owner missed in the full-page implementation (rework ruling
-    // on #240, 14/12/2026).
+    // on #240, 14/12/2026). Single-line copy per the ui-designer
+    // consultation (the navigator text column is 240px wide).
     $component = ($this->mountWizard)();
 
-    /** @var Filament\Actions\Contracts\HasActions&Component $mountedPage */
-    $mountedPage = $component->instance();
-    $schemaName = $mountedPage->getMountedActionSchemaName();
+    /** @var Filament\Actions\Contracts\HasActions&Component $mountedWidget */
+    $mountedWidget = $component->instance();
+    $schemaName = $mountedWidget->getMountedActionSchemaName();
 
     /** @var Filament\Schemas\Schema $mountedSchema */
-    $mountedSchema = $mountedPage->{$schemaName};
+    $mountedSchema = $mountedWidget->{$schemaName};
 
     $steps = collect($mountedSchema->getFlatComponents(withHidden: true))
         ->filter(fn ($component): bool => $component instanceof Step)
@@ -267,41 +267,41 @@ test('the optional steps announce themselves as optional', function () {
         ->and($steps[0]->getLabel())->toBe('Cliente')
         ->and($steps[0]->getDescription())->toBeNull()
         ->and($steps[1]->getLabel())->toBe('Animale')
-        ->and($steps[1]->getDescription())->toBe('Facoltativo — puoi aggiungere l\'animale anche più tardi.')
+        ->and($steps[1]->getDescription())->toBe('Facoltativo — anche più tardi.')
         ->and($steps[2]->getLabel())->toBe('Prenotazione')
-        ->and($steps[2]->getDescription())->toBe('Facoltativa — prenota subito la prima visita, oppure registra solo l\'anagrafica.');
+        ->and($steps[2]->getDescription())->toBe('Facoltativa — anche solo anagrafica.');
 });
 
-test('the wizard action is offered to members and denied to non-members', function () {
+test('the wizard action requires the customer create permission', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
-
-    Livewire::test(ListCustomers::class)
-        ->assertActionVisible('newCustomer');
 
     expect(FirstVisitWizard::make()->isAuthorized())->toBeTrue();
 
     $outsider = User::factory()->admin()->forTenant(Tenant::factory()->create())->create();
 
-    // The action-level gate is defense in depth: the page surface already
-    // requires the same staff-and-membership predicate, so a non-member
-    // cannot reach the list to observe the hidden action end-to-end. The
-    // wiring is pinned at the action itself — plain actions have no
-    // automatic policy authorization (vendor CanBeAuthorized).
+    // The action-level gate is defense in depth: the calendar surface
+    // already filters the toolbar button and the cached action by the same
+    // predicate (CustomerResource::canCreate), so a non-member sees no
+    // button and cannot mount the action at all. The wiring is pinned at
+    // the action itself — plain actions have no automatic policy
+    // authorization (vendor CanBeAuthorized).
     bootFilamentPanelAs($outsider, $this->tenant);
     expect(FirstVisitWizard::make()->isAuthorized())->toBeFalse();
 });
 
 test('the wizard keeps the declared container and affordance copy', function () {
     // The slide-over XL container is part of the rework ruling (the
-    // calendar stays visible behind the wizard, no redirect afterwards);
-    // the description and the submit label carry the "everything is
-    // optional" affordance. None of these are observable through the save
-    // tests, so they are pinned at the action here.
+    // calendar stays visible behind the wizard, no redirect afterwards).
+    // No modal description on purpose (ui-designer consultation): the step
+    // descriptions carry the optionality where the decision happens, and a
+    // generic one would wrongly include the mandatory customer step. None
+    // of these are observable through the save tests, so they are pinned
+    // at the action here.
     $wizard = FirstVisitWizard::make();
 
     expect($wizard->isModalSlideOver())->toBeTrue()
         ->and($wizard->getModalWidth())->toBe(Width::ExtraLarge)
-        ->and($wizard->getModalDescription())->toBe('Registra il cliente e, se vuoi, l\'animale e la prima visita: ogni passaggio è facoltativo.')
+        ->and($wizard->getModalDescription())->toBeNull()
         ->and($wizard->getModalSubmitActionLabel())->toBe('Registra');
 });
 
@@ -323,7 +323,7 @@ test('the wizard saves into the tenant the operator is working in', function () 
 
     bootFilamentPanelAs($this->admin, $secondTenant);
 
-    Livewire::test(ListCustomers::class)
+    Livewire::test(AppointmentCalendar::class)
         ->mountAction('newCustomer')
         ->fillForm([
             'first_name' => 'Sole',
@@ -355,7 +355,7 @@ test('stray crafted state keys never reach the writes', function () {
     // nothing forged under the action's data path can reach the writes
     // through the whole stack. The app-side allowlist alone is exercised
     // by the dedicated reflection test below.
-    Livewire::test(ListCustomers::class)
+    Livewire::test(AppointmentCalendar::class)
         ->mountAction('newCustomer')
         ->fillForm([
             'first_name' => 'Greta',
@@ -426,11 +426,13 @@ test('the save allowlist ignores stray keys even when they reach it', function (
         ->health_notes->toBeNull();
 });
 
-test('the edit page stays flat while the wizard lives in the action', function () {
+test('the customers create page stays anagraphic-only while the wizard lives on the calendar', function () {
     ($this->boot)();
 
-    $editHtml = Livewire::test(EditCustomer::class, ['record' => Customer::factory()->create(['tenant_id' => $this->tenant->id])->id])
-        ->html();
+    // Ruling 2 on #240: the list surface creates customers with the plain
+    // form — no pet or booking step may leak back into it.
+    $createHtml = Livewire::test(CreateCustomer::class)->html();
 
-    expect(Str::contains($editHtml, 'Prenotazione'))->toBeFalse();
+    expect(Str::contains($createHtml, 'Prenotazione'))->toBeFalse()
+        ->and(Str::contains($createHtml, 'Animale'))->toBeFalse();
 });

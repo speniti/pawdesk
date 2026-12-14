@@ -15,6 +15,7 @@ use App\Models\Customer;
 use App\Models\Pet;
 use App\Models\Tenant;
 use App\Models\User;
+use Filament\Actions\CreateAction;
 use Filament\Actions\Testing\TestAction;
 use Livewire\Livewire;
 
@@ -134,20 +135,18 @@ test('the create pet page redirects to the owner after creation', function () {
 test('the customers and pets lists offer the create action in the empty state', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    // The customers empty state mounts the first-visit wizard ('newCustomer',
-    // rework ruling on #240); the pets table keeps its plain create action.
-    $customersEmptyStateActions = collect(Livewire::test(ListCustomers::class)->instance()->getTable()->getEmptyStateActions())
-        ->map(fn ($action) => $action->getName());
+    // Both lists keep their plain create action in the empty state (ruling
+    // 2 on #240: the customers page records anagraphic data only; the
+    // first-visit wizard lives on the calendar toolbar).
+    foreach ([Livewire::test(ListCustomers::class), Livewire::test(ListPets::class)] as $livewire) {
+        $emptyStateActionNames = collect($livewire->instance()->getTable()->getEmptyStateActions())
+            ->map(fn ($action) => $action->getName());
 
-    expect($customersEmptyStateActions)->toContain('newCustomer');
-
-    $petsEmptyStateActions = collect(Livewire::test(ListPets::class)->instance()->getTable()->getEmptyStateActions())
-        ->map(fn ($action) => $action->getName());
-
-    expect($petsEmptyStateActions)->toContain('create');
+        expect($emptyStateActionNames)->toContain('create');
+    }
 });
 
-test('the customers list header offers the first visit wizard instead of the create page', function () {
+test('the customers list create action does not offer creating another record', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     $page = Livewire::test(ListCustomers::class)->instance();
@@ -159,9 +158,12 @@ test('the customers list header offers the first visit wizard instead of the cre
         ListCustomers::class,
     )($page);
 
-    // One action, the wizard: the full-page create form (with its
-    // createAnother behaviour) was replaced by the rework ruling on #240.
-    // Registering several customers in a row is re-opening the button.
-    expect(collect($headerActions)->map(fn ($action) => $action->getName())->all())
-        ->toBe(['newCustomer']);
+    $createAction = collect($headerActions)
+        ->first(fn ($action) => $action instanceof CreateAction);
+
+    assert($createAction instanceof CreateAction);
+
+    expect($createAction)
+        ->not->toBeNull()
+        ->canCreateAnother()->toBeFalse();
 });

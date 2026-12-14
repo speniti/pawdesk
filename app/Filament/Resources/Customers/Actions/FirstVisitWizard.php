@@ -31,12 +31,14 @@ use Peniti\FilamentMapbox\Geocoder\AddressInfo;
 
 /**
  * The first-visit wizard (M4, #240) as a slide-over action (rework ruling
- * on #240, 14/12/2026): customer, pet and the first appointment in one
- * save, mounted from the two surfaces where a new client actually enters
- * the salon — the customers list header and the calendar toolbar. The
- * slide-over replaces the full-page wizard because it is the container of
- * every other booking surface: the calendar stays visible behind it and no
- * redirect is needed — the booked appointment lands on the grid.
+ * on #240, 14/12/2026; ruling 2, same day): customer, pet and the first
+ * appointment in one save, mounted from the calendar toolbar — the surface
+ * where a new client actually enters the salon, live on the phone. The
+ * customers page records anagraphic data only (the plain create form), so
+ * the calendar is this wizard's single surface. The slide-over is the
+ * container of every other booking surface: the calendar stays visible
+ * behind it and no redirect is needed — the booked appointment lands on
+ * the grid.
  *
  * Every step after the first is optional: "solo anagrafica" stays a
  * first-class outcome. The vendor wizard marks skippable steps server-side
@@ -48,6 +50,12 @@ use Peniti\FilamentMapbox\Geocoder\AddressInfo;
  * first implementation ("non c'è più la possibilità di creare solo un
  * cliente").
  *
+ * Header note (ui-designer consultation on the same day): no modal
+ * description — the step descriptions already carry the optionality where
+ * the decision happens, and a generic one would wrongly include the
+ * mandatory customer step. The step descriptions are single-line by
+ * design (each stays under the 240px text column of the navigator).
+ *
  * Gate note: authorize('create', Customer::class) pins the customer as the
  * root capability of the flow (the pet and the appointment are created as
  * a consequence of it). The action has no record, so the ability resolves
@@ -58,9 +66,9 @@ class FirstVisitWizard extends Action
 {
     public static function make(?string $name = 'newCustomer'): static
     {
-        // The name is load-bearing: on the calendar it is the FullCalendar
-        // toolbar token (vendor customButtons() maps action name → button),
-        // and the JavaScript mounts the action by that exact name.
+        // The name is load-bearing: it is the FullCalendar toolbar token
+        // (vendor customButtons() maps action name → button), and the
+        // JavaScript mounts the action by that exact name.
         if ($name !== 'newCustomer') {
             throw new InvalidArgumentException('Il nome dell\'azione wizard deve restare "newCustomer".');
         }
@@ -69,7 +77,6 @@ class FirstVisitWizard extends Action
             ->label('Nuovo cliente')
             ->icon(Heroicon::OutlinedUserPlus)
             ->modalHeading('Nuovo cliente')
-            ->modalDescription('Registra il cliente e, se vuoi, l\'animale e la prima visita: ogni passaggio è facoltativo.')
             ->modalSubmitActionLabel('Registra')
             ->slideOver()
             ->modalWidth(Width::ExtraLarge)
@@ -125,7 +132,11 @@ class FirstVisitWizard extends Action
 
                     Step::make('Animale')
                         ->icon(Heroicon::OutlinedHeart)
-                        ->description('Facoltativo — puoi aggiungere l\'animale anche più tardi.')
+                        // Single-line descriptions: the navigator's text
+                        // column is 240px wide, and the affordance reads
+                        // best when it does not wrap (ui-designer
+                        // consultation, 14/12/2026).
+                        ->description('Facoltativo — anche più tardi.')
                         ->schema([
                             ...array_values($pet),
                             PetForm::coatComponent(),
@@ -133,7 +144,7 @@ class FirstVisitWizard extends Action
 
                     Step::make('Prenotazione')
                         ->icon(Heroicon::OutlinedCalendarDays)
-                        ->description('Facoltativa — prenota subito la prima visita, oppure registra solo l\'anagrafica.')
+                        ->description('Facoltativa — anche solo anagrafica.')
                         ->schema([
                             ...array_values($booking),
                         ]),
@@ -171,19 +182,16 @@ class FirstVisitWizard extends Action
                     ->send();
             })
             ->after(function (Component $livewire): void {
-                // The wizard mounts on two surfaces: on the calendar the
+                // The calendar toolbar is this wizard's only surface: the
                 // freshly booked appointment must appear on the grid
                 // immediately — the same contract the create action has via
                 // the plugin (vendor configureCreateAction refreshes after
-                // save); on the customers list the table must show the new
-                // record without a manual reload.
+                // save). Component-typed injection with an instanceof check:
+                // the framework would container-resolve a Calendar typed
+                // parameter on a non-calendar surface.
                 if ($livewire instanceof Calendar) {
                     $livewire->refreshEvents();
-
-                    return;
                 }
-
-                $livewire->dispatch('$refresh');
             });
     }
 
