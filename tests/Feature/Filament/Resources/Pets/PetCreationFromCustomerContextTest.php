@@ -15,7 +15,6 @@ use App\Models\Customer;
 use App\Models\Pet;
 use App\Models\Tenant;
 use App\Models\User;
-use Closure;
 use Filament\Actions\Testing\TestAction;
 use Livewire\Livewire;
 

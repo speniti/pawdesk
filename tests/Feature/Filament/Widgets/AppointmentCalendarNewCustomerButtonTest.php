@@ -79,7 +79,12 @@ test('recording a first visit from the calendar toolbar persists the customer in
             'phone' => '+39 333 777 8888',
         ])
         ->callMountedAction()
-        ->assertHasNoFormErrors();
+        ->assertHasNoFormErrors()
+        // The calendar-surface branch of the action's after() hook:
+        // refreshEvents dispatches the browser event the plugin's JS
+        // listens to, so a booked appointment lands on the grid without a
+        // manual refresh (vendor Calendar::refreshEvents).
+        ->assertDispatched('filament-calendar--refresh');
 
     $customer = Customer::query()->where('last_name', 'Moretti')->first();
 

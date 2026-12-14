@@ -37,13 +37,15 @@ use Peniti\FilamentMapbox\Geocoder\AddressInfo;
  * every other booking surface: the calendar stays visible behind it and no
  * redirect is needed — the booked appointment lands on the grid.
  *
- * Every step is skippable: "solo anagrafica" stays a first-class outcome.
- * The vendor wizard marks skippable steps server-side only — a skippable
- * wizard is visually indistinguishable from a mandatory one — so the
- * optionality is carried by the visible signals instead: the step
- * descriptions below and the outcome-specific success notification. Both
- * were the missing affordance the product owner flagged on the first
- * implementation ("non c'è più la possibilità di creare solo un cliente").
+ * Every step after the first is optional: "solo anagrafica" stays a
+ * first-class outcome. The vendor wizard marks skippable steps server-side
+ * only — a skippable wizard is visually indistinguishable from a mandatory
+ * one — so the optionality is carried by the visible signals instead: the
+ * step descriptions below, the conditional required rules (an empty pet
+ * step passes validation) and the outcome-specific success notification.
+ * All three were the missing affordance the product owner flagged on the
+ * first implementation ("non c'è più la possibilità di creare solo un
+ * cliente").
  *
  * Gate note: authorize('create', Customer::class) pins the customer as the
  * root capability of the flow (the pet and the appointment are created as
@@ -72,21 +74,23 @@ class FirstVisitWizard extends Action
             ->modalWidth(Width::ExtraLarge)
             ->authorize('create', Customer::class)
             // The steps closure (not a plain array) pins the schema model to
-            // the customer before the wizard wraps them: the pet relationship
-            // select of the booking step resolves against it, and left to its
-            // own resolution the mounted schema would have no model at all
-            // (the action carries no record).
+            // the customer: the action carries no record, so the mounted
+            // schema would otherwise have no model at all — the same
+            // explicit-model idiom BookAppointment uses for its record-less
+            // surfaces. Defensive today (the booking step's selects resolve
+            // options from closures, not from the model), load-bearing the
+            // day any component starts resolving against the schema model.
             ->steps(function (Schema $schema): array {
                 $schema->model(Customer::class);
 
-                // Skippable wizard: the schema validates every step at
-                // submission (the vendor does not exclude skipped steps), so
-                // the pet fields are only required when the operator actually
-                // started describing a pet — the name is the intent marker.
-                // Selecting services is the animal's intent marker too: both
-                // halves of a booking must be describable, or the submission
-                // is rejected, so booking input can never be silently dropped
-                // with the pet missing.
+                // Optional steps: the schema validates every step at
+                // submission (the vendor does not exclude unvisited steps),
+                // so the pet fields are only required when the operator
+                // actually started describing a pet — the name is the intent
+                // marker. Selecting services is the animal's intent marker
+                // too: both halves of a booking must be describable, or the
+                // submission is rejected, so booking input can never be
+                // silently dropped with the pet missing.
                 $customer = CustomerForm::essentialComponents();
                 $pet = PetForm::essentialComponents();
 
@@ -134,7 +138,15 @@ class FirstVisitWizard extends Action
                         ]),
                 ];
             })
-            ->skippableSteps(true)
+            // Optional, not skippable: the two are different vendor switches.
+            // Skipping would only remove the per-step validation from the
+            // Next buttons, which means a submission error on the customer
+            // step would surface with no visible feedback on whatever step
+            // the operator is on (the vendor has no jump-to-error logic).
+            // With the optionality already encoded in the conditional
+            // required() rules, keeping the Next validation on is strictly
+            // better UX for the same outcomes.
+            ->skippableSteps(false)
             ->action(function (array $data): void {
                 [$customer, $pet, $appointment] = self::saveFirstVisit($data);
 
@@ -149,7 +161,9 @@ class FirstVisitWizard extends Action
                         default => 'Cliente registrato',
                     })
                     ->body(match (true) {
-                        $appointment !== null => 'Prima visita di '.$appointment->pet?->name.' — '.$appointment->start_time->format('d/m/Y H:i'),
+                        // The appointment only ever exists with its pet in
+                        // scope (the write order below guarantees it).
+                        $appointment !== null && $pet !== null => 'Prima visita di '.$pet->name.' — '.$appointment->start_time->format('d/m/Y H:i'),
                         $pet !== null => 'Animale: '.$pet->name,
                         default => null,
                     })
@@ -183,9 +197,12 @@ class FirstVisitWizard extends Action
      * @return array{0: Customer, 1: ?Pet, 2: ?Appointment}
      *
      * @throws Halt when the panel provides no tenant — a misconfigured
-     *              caller, never a production state. The explicit
-     *              transaction rolls the whole save back before the vendor
-     *              catches the Halt to stop the action.
+     *              caller, never a production state. The Halt is raised
+     *              before any write opens the transaction, so nothing is
+     *              ever pending when the vendor catches it to stop the
+     *              action; a Halt raised inside the transaction (the
+     *              booking service guards) rolls the whole save back via
+     *              DB::transaction itself.
      */
     private static function saveFirstVisit(array $data): array
     {
@@ -213,7 +230,11 @@ class FirstVisitWizard extends Action
             ])->all());
             $customer->tenant_id = $tenant->id;
 
-            if (! empty($data['address'])) {
+            // The geocoder synth produces an array state, but a crafted
+            // request can put anything under the key: the splat on a
+            // non-array would 500 (rolled back, but still an error page).
+            // Same defensive shape as the AddressInfoSynth itself.
+            if (is_array($data['address'] ?? null) && $data['address'] !== []) {
                 $customer->address = (string) new AddressInfo(...$data['address']);
             }
 

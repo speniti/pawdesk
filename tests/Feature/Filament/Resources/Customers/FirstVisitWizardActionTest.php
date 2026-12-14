@@ -17,6 +17,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Wizard\Step;
+use Filament\Support\Enums\Width;
 use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\Livewire;
@@ -103,7 +104,10 @@ test('the wizard creates only the customer when the other steps are skipped', fu
         ])
         ->callMountedAction()
         ->assertHasNoFormErrors()
-        ->assertNotified('Cliente registrato');
+        ->assertNotified('Cliente registrato')
+        // The list-surface branch of the action's after() hook: the table
+        // must show the new record without a manual reload.
+        ->assertDispatched('$refresh');
 
     $customer = Customer::query()->where('last_name', 'Neri')->first();
 
@@ -285,6 +289,89 @@ test('the wizard action is offered to members and denied to non-members', functi
     // automatic policy authorization (vendor CanBeAuthorized).
     bootFilamentPanelAs($outsider, $this->tenant);
     expect(FirstVisitWizard::make()->isAuthorized())->toBeFalse();
+});
+
+test('the wizard keeps the declared container and affordance copy', function () {
+    // The slide-over XL container is part of the rework ruling (the
+    // calendar stays visible behind the wizard, no redirect afterwards);
+    // the description and the submit label carry the "everything is
+    // optional" affordance. None of these are observable through the save
+    // tests, so they are pinned at the action here.
+    $wizard = FirstVisitWizard::make();
+
+    expect($wizard->isModalSlideOver())->toBeTrue()
+        ->and($wizard->getModalWidth())->toBe(Width::ExtraLarge)
+        ->and($wizard->getModalDescription())->toBe('Registra il cliente e, se vuoi, l\'animale e la prima visita: ogni passaggio è facoltativo.')
+        ->and($wizard->getModalSubmitActionLabel())->toBe('Registra');
+});
+
+test('the wizard saves into the tenant the operator is working in', function () {
+    // Discriminative tenancy pin: the operator belongs to two tenants and
+    // the Filament default (the first attached) is deliberately NOT the
+    // one the wizard is working in. A regression that saved into the
+    // user's default tenant instead of the current one would turn this
+    // red — the other tests (single membership) cannot discriminate.
+    $defaultTenant = Tenant::factory()->create();
+    $this->admin->tenants()->attach($defaultTenant);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer')
+        ->fillForm([
+            'first_name' => 'Sole',
+            'last_name' => 'Riva',
+            'phone' => '+39 333 888 9999',
+        ])
+        ->callMountedAction()
+        ->assertHasNoFormErrors();
+
+    $customer = Customer::query()->where('last_name', 'Riva')->first();
+
+    expect($customer)
+        ->not->toBeNull()
+        ->tenant_id->toBe($this->tenant->id)
+        ->tenant_id->not->toBe($defaultTenant->id);
+});
+
+test('stray crafted state keys never reach the writes', function () {
+    ($this->boot)();
+
+    $otherTenant = Tenant::factory()->create();
+    $foreignCustomer = Customer::factory()->create(['tenant_id' => $otherTenant->id]);
+    $foreignPet = Pet::factory()->create(['customer_id' => $foreignCustomer->id, 'tenant_id' => $otherTenant->id]);
+
+    // Crafted request: the wizard state is stuffed with foreign ids the
+    // schema does not own. The writes use allowlists and the freshly
+    // created records only, so every stray key must be ignored — not
+    // silently applied.
+    Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer')
+        ->fillForm([
+            'first_name' => 'Greta',
+            'last_name' => 'Rossi',
+            'phone' => '+39 333 999 1010',
+            'name' => 'Nala',
+            'species' => Species::Dog->value,
+            'size' => Size::Small->value,
+        ])
+        ->set('mountedActions.0.data.tenant_id', $otherTenant->id)
+        ->set('mountedActions.0.data.customer_id', $foreignCustomer->id)
+        ->set('mountedActions.0.data.pet_id', $foreignPet->id)
+        ->callMountedAction()
+        ->assertHasNoFormErrors();
+
+    $customer = Customer::query()->where('last_name', 'Rossi')->first();
+    $pet = Pet::query()->where('name', 'Nala')->first();
+
+    expect($customer)
+        ->not->toBeNull()
+        ->tenant_id->toBe($this->tenant->id)
+        ->id->not->toBe($foreignCustomer->id)
+        ->and($pet)
+        ->not->toBeNull()
+        ->customer_id->toBe($customer->id)
+        ->tenant_id->toBe($this->tenant->id);
 });
 
 test('the edit page stays flat while the wizard lives in the action', function () {
