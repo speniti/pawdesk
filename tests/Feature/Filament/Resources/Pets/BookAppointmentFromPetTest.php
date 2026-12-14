@@ -1,0 +1,168 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\AppointmentStatus;
+use App\Enums\Coat;
+use App\Enums\Size;
+use App\Filament\Resources\Pets\Pages\ViewPet;
+use App\Filament\Resources\Pets\RelationManagers\AppointmentsRelationManager;
+use App\Models\Appointment;
+use App\Models\Customer;
+use App\Models\Pet;
+use App\Models\Service;
+use App\Models\Tenant;
+use App\Models\User;
+use Filament\Actions\Testing\TestAction;
+use Filament\Forms\Components\Select;
+use Livewire\Livewire;
+
+beforeEach(function () {
+    $this->tenant = Tenant::factory()->create();
+
+    $this->admin = User::factory()->admin()->forTenant($this->tenant)->create();
+});
+
+test('the pet page books an appointment with pet and owner prefilled', function () {
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create([
+        'customer_id' => $customer->id,
+        'tenant_id' => $this->tenant->id,
+        'size' => Size::Small,
+        'coat' => Coat::Short,
+    ]);
+    $service = Service::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'base_price' => 5000,
+        'duration_minutes' => 60,
+        'variations' => [
+            ['size' => 'small', 'coat' => 'short', 'price' => 3500, 'duration_minutes' => 75],
+        ],
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+    $start = now()->addDay()->setTime(10, 0);
+
+    Livewire::test(ViewPet::class, ['record' => $pet->id])
+        ->mountAction('create')
+        ->assertSchemaStateSet([
+            'customer_id' => (string) $customer->id,
+            'pet_id' => (string) $pet->id,
+        ])
+        ->fillForm([
+            'start_time' => $start->format('Y-m-d H:i'),
+            'services' => [(string) $service->id],
+        ])
+        ->callMountedAction()
+        ->assertHasNoFormErrors()
+        ->assertNotified('Appuntamento prenotato')
+        ->assertDispatched('appointment-created');
+
+    $appointment = Appointment::query()->latest('id')->first();
+
+    expect($appointment)
+        ->not->toBeNull()
+        ->customer_id->toBe($customer->id)
+        ->pet_id->toBe($pet->id)
+        ->tenant_id->toBe($this->tenant->id)
+        ->status->toBe(AppointmentStatus::Requested)
+        ->start_time->format('Y-m-d H:i')->toBe($start->format('Y-m-d H:i'))
+        ->end_time->format('H:i')->toBe('11:15')
+        ->and($appointment->services()->first()?->pivot->applied_price)->toBe(3500)
+        ->and($appointment->services()->first()?->pivot->duration_minutes)->toBe(75);
+});
+
+test('the booking modal locks pet and owner and pre-filters the services', function () {
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create([
+        'customer_id' => $customer->id,
+        'tenant_id' => $this->tenant->id,
+        'coat' => Coat::Long,
+    ]);
+    $longCoatService = Service::factory()->create(['tenant_id' => $this->tenant->id, 'coat' => Coat::Long]);
+    $neutralService = Service::factory()->create(['tenant_id' => $this->tenant->id, 'coat' => null]);
+    $shortCoatService = Service::factory()->create(['tenant_id' => $this->tenant->id, 'coat' => Coat::Short]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ViewPet::class, ['record' => $pet->id])
+        ->mountAction('create')
+        ->assertFormFieldExists('customer_id', fn (Select $field) => $field->isDisabled())
+        ->assertFormFieldExists('pet_id', fn (Select $field) => $field->isDisabled())
+        ->assertFormFieldExists('status', fn (Select $field) => $field->isHidden())
+        // The inline creation affordances must not survive the locked
+        // context: booking from Fido's page books for Fido. On a disabled
+        // select the create option action is not merely hidden — it is
+        // stripped from the schema altogether.
+        ->assertActionDoesNotExist(TestAction::make('createOption')->schemaComponent('customer_id'))
+        ->assertActionDoesNotExist(TestAction::make('createOption')->schemaComponent('pet_id'))
+        ->assertFormFieldExists('services', function (Select $field) use ($longCoatService, $neutralService, $shortCoatService) {
+            $options = $field->getOptions();
+
+            expect($options)->toHaveKey((string) $longCoatService->id)
+                ->and($options)->toHaveKey((string) $neutralService->id)
+                ->and($options)->not->toHaveKey((string) $shortCoatService->id);
+
+            return true;
+        });
+});
+
+test('tampered identification state never moves the booking away from the pet record', function () {
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+    $other = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $otherPet = Pet::factory()->create(['customer_id' => $other->id, 'tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+    $start = now()->addDay()->setTime(9, 0);
+
+    // Both selects are disabled and therefore not dehydrated: whatever the
+    // state carries, the action writes the record's pair — and the service
+    // guard would reject any pair the record itself cannot own.
+    Livewire::test(ViewPet::class, ['record' => $pet->id])
+        ->mountAction('create')
+        ->fillForm([
+            'customer_id' => (string) $other->id,
+            'pet_id' => (string) $otherPet->id,
+            'start_time' => $start->format('Y-m-d H:i'),
+            'end_time' => $start->copy()->addHour()->format('Y-m-d H:i'),
+        ])
+        ->callMountedAction()
+        ->assertHasNoFormErrors();
+
+    $appointment = Appointment::query()->latest('id')->first();
+
+    expect($appointment)
+        ->not->toBeNull()
+        ->customer_id->toBe($customer->id)
+        ->pet_id->toBe($pet->id)
+        ->tenant_id->toBe($this->tenant->id);
+});
+
+test('the appointments relation manager refreshes when an appointment is booked', function () {
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // The relation manager is a separate Livewire component: without the
+    // listener the table would stay stale after the booking, inviting a
+    // duplicate creation. The dispatch mirrors what the booking action
+    // fires: the appointment lands while the table is already mounted.
+    $component = Livewire::test(AppointmentsRelationManager::class, [
+        'ownerRecord' => $pet,
+        'pageClass' => ViewPet::class,
+    ]);
+
+    $appointment = Appointment::factory()->create([
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+        'tenant_id' => $this->tenant->id,
+        'start_time' => now()->addDay(),
+        'end_time' => now()->addDay()->addHour(),
+    ]);
+
+    $component
+        ->dispatch('appointment-created')
+        ->assertCanSeeTableRecords([$appointment]);
+});
