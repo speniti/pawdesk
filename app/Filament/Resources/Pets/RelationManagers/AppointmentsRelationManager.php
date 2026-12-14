@@ -14,6 +14,12 @@ class AppointmentsRelationManager extends RelationManager
 {
     protected static string|BackedEnum|null $icon = Heroicon::OutlinedCalendarDays;
 
+    // Appointments are created from page-level booking actions (the
+    // customer and pet pages): those live in other Livewire components, so
+    // without this listener the table would stay stale after a booking,
+    // inviting a duplicate creation.
+    protected $listeners = ['appointment-created' => '$refresh'];
+
     protected static ?string $pluralModelLabel = 'Appuntamenti';
 
     protected static string $relationship = 'appointments';

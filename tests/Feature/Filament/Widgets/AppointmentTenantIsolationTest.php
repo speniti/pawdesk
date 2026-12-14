@@ -12,6 +12,7 @@ use App\Models\Pet;
 use App\Models\Service;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\AppointmentBookingService;
 use Carbon\Carbon;
 use Filament\Facades\Filament;
 use Filament\Support\Exceptions\Halt;
@@ -158,16 +159,9 @@ test('service pruning keeps only compatible own-tenant services without the pane
 test('service sync ignores foreign services without the panel tenancy scope', function () {
     bootPanelWithoutImplicitTenancyScope($this->admin, $this->tenant);
 
-    $widget = Livewire::test(AppointmentCalendar::class)->instance();
-    assert($widget instanceof AppointmentCalendar);
-
-    $syncServices = Closure::bind(
-        fn (AppointmentCalendar $calendar, Appointment $appointment, array $serviceIds) => $calendar->syncServicesWithPivotData($appointment, $serviceIds),
-        null,
-        AppointmentCalendar::class,
-    );
-
-    $syncServices($widget, $this->appointment, [$this->foreignService->id]);
+    // The sync moved from the calendar widget to the booking service (#232):
+    // the tenant-scoping guarantee follows the code, the call is direct.
+    app(AppointmentBookingService::class)->syncServicesWithPivotData($this->appointment, [$this->foreignService->id]);
 
     expect(DB::table('appointment_service')
         ->where('appointment_id', $this->appointment->id)
@@ -178,18 +172,9 @@ test('service sync ignores foreign services without the panel tenancy scope', fu
 test('end time calculation ignores foreign services without the panel tenancy scope', function () {
     bootPanelWithoutImplicitTenancyScope($this->admin, $this->tenant);
 
-    $widget = Livewire::test(AppointmentCalendar::class)->instance();
-    assert($widget instanceof AppointmentCalendar);
-
-    $calculateEndTime = Closure::bind(
-        fn (AppointmentCalendar $calendar, string $startTime, array $serviceIds) => $calendar->calculateEndTime($startTime, $serviceIds, null),
-        null,
-        AppointmentCalendar::class,
-    );
-
     $start = now()->addDay()->setTime(10, 0)->toIso8601String();
 
-    $end = $calculateEndTime($widget, $start, [$this->foreignService->id]);
+    $end = app(AppointmentBookingService::class)->calculateEndTime($start, [$this->foreignService->id], null);
 
     expect($end->equalTo(Carbon::parse($start)))->toBeTrue();
 });

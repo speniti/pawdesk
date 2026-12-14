@@ -8,10 +8,8 @@ use App\Enums\AppointmentStatus;
 use App\Filament\Resources\Appointments\AppointmentResource;
 use App\Models\Appointment;
 use App\Models\Pet;
-use App\Models\Service;
 use App\Models\Tenant;
-use App\Services\AppointmentPriceCalculator;
-use App\Services\TreatmentService;
+use App\Services\AppointmentBookingService;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
@@ -142,14 +140,16 @@ class AppointmentCalendar extends Calendar
                         ? Pet::where('tenant_id', $tenant->id)->find($data['pet_id'])
                         : ($record instanceof Appointment ? $record->pet : null);
 
+                    $booking = app(AppointmentBookingService::class);
+
                     if (! empty($serviceIds) && isset($data['start_time'])) {
-                        $data['end_time'] = $this->calculateEndTime($data['start_time'], $serviceIds, $pet);
+                        $data['end_time'] = $booking->calculateEndTime($data['start_time'], $serviceIds, $pet);
                     }
 
                     // Services are synced before the update so that, when the same
                     // edit completes the appointment, the generated treatment totals
                     // reflect the new pivot. One transaction keeps them atomic.
-                    DB::transaction(function () use ($data, $record, $serviceIds, $pet, $tenant): void {
+                    DB::transaction(function () use ($data, $record, $serviceIds, $pet, $tenant, $booking): void {
                         if ($record instanceof Appointment) {
                             // The pre-flight check read the in-memory status:
                             // re-verify on a row lock, so a concurrent request
@@ -169,7 +169,7 @@ class AppointmentCalendar extends Calendar
                         }
 
                         if (is_array($serviceIds) && $record instanceof Appointment) {
-                            $this->syncServicesWithPivotData($record, $serviceIds, $pet);
+                            $booking->syncServicesWithPivotData($record, $serviceIds, $pet);
                         }
 
                         $record->update($data);
@@ -255,44 +255,16 @@ class AppointmentCalendar extends Calendar
         return parent::parseOptions($options);
     }
 
+    // The $model parameter is not used — the service always saves
+    // appointments — but the signature is dictated by the plugin trait
+    // (vendor InteractsWithCalendarActions::save) and must not be narrowed.
     protected function save(array $data, string $model): Model|false
     {
-        $serviceIds = $data['services'] ?? [];
-        unset($data['services']);
-
-        /** @var Tenant $tenant */
-        $tenant = Filament::getTenant();
-
-        $pet = isset($data['pet_id'])
-            ? Pet::where('tenant_id', $tenant->id)->find($data['pet_id'])
-            : null;
-
-        if (! empty($serviceIds) && isset($data['start_time'])) {
-            $data['end_time'] = $this->calculateEndTime($data['start_time'], $serviceIds, $pet);
-        }
-
-        // Create and pivot sync share one transaction (#80): the create can
-        // already fire treatment generation through the observer, and a
-        // failed sync must not leave a serviceless appointment behind. Same
-        // shape as the edit path above.
-        return DB::transaction(function () use ($data, $model, $serviceIds, $pet) {
-            $record = parent::save($data, $model);
-
-            if ($record instanceof Appointment && $serviceIds) {
-                $this->syncServicesWithPivotData($record, $serviceIds, $pet);
-
-                // If the create landed directly on Completed — the form's
-                // state machine blocks it, but save() does not — the observer
-                // generated the treatment against the empty pivot, so its
-                // totals are zero. The pivot is authoritative now: refresh
-                // within the same transaction (#80).
-                if ($record->status === AppointmentStatus::Completed) {
-                    app(TreatmentService::class)->refreshTotals($record);
-                }
-            }
-
-            return $record;
-        });
+        // The booking logic lives in the shared service (#232): the calendar
+        // create, the customer-context actions and the first-visit wizard
+        // all go through the same transaction. This calendar only ever
+        // saves appointments.
+        return app(AppointmentBookingService::class)->create($data);
     }
 
     protected function updateRecord(?Model $record, Carbon $start, ?Carbon $end, bool $allDay): void
@@ -333,19 +305,6 @@ class AppointmentCalendar extends Calendar
             ->send();
 
         throw new Halt;
-    }
-
-    private function calculateEndTime(string $startTime, array $serviceIds, ?Pet $pet): Carbon
-    {
-        /** @var Tenant $tenant */
-        $tenant = Filament::getTenant();
-
-        $services = Service::where('tenant_id', $tenant->id)
-            ->whereIn('id', $serviceIds)
-            ->get();
-        $totalMinutes = AppointmentPriceCalculator::totalDuration($services, $pet);
-
-        return Carbon::parse($startTime)->addMinutes($totalMinutes);
     }
 
     /**
@@ -427,25 +386,6 @@ class AppointmentCalendar extends Calendar
     private function isEditable(AppointmentStatus $status): bool
     {
         return ! in_array($status, [AppointmentStatus::Completed, AppointmentStatus::Cancelled, AppointmentStatus::NoShow], true);
-    }
-
-    private function syncServicesWithPivotData(Appointment $appointment, array $serviceIds, ?Pet $pet = null): void
-    {
-        /** @var Tenant $tenant */
-        $tenant = Filament::getTenant();
-
-        $services = Service::where('tenant_id', $tenant->id)
-            ->whereIn('id', $serviceIds)
-            ->get();
-        $pet ??= $appointment->pet;
-
-        $pivotData = AppointmentPriceCalculator::buildPivotData($services, $pet);
-        $appointment->services()->sync($pivotData);
-
-        // sync() writes rows without touching the relation cache: drop the
-        // possibly-loaded (and now stale, e.g. empty when the created observer
-        // read it before the sync) collection so later reads re-query. (#80)
-        $appointment->unsetRelation('services');
     }
 
     private function transitionStatus(Appointment $record, AppointmentStatus $nextStatus): void

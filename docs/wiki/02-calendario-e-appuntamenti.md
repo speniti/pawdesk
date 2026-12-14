@@ -1,6 +1,6 @@
 # Calendario e appuntamenti
 
-La dashboard di PawDesk è il calendario del salone (menu **Calendario**): qui si creano, spostano e chiudono tutti gli appuntamenti. Non esiste una pagina separata "Appuntamenti": tutto passa dal calendario.
+La dashboard di PawDesk è il calendario del salone (menu **Calendario**): qui si spostano e chiudono gli appuntamenti e si pianifica la giornata. Non esiste una pagina separata "Appuntamenti". Le prenotazioni si possono però fare anche dal contesto cliente e dal contesto animale: il form è sempre lo stesso.
 
 ## La vista
 
@@ -21,17 +21,25 @@ La dashboard di PawDesk è il calendario del salone (menu **Calendario**): qui s
 
 ## Creare un appuntamento
 
-1. Clicca su uno slot libero del calendario: si apre il pannello di creazione con **Inizio** e **Fine** già impostati sullo slot scelto.
-2. Sezione **Cliente e Animale**:
-   - **Cliente** — obbligatorio, cerca per nome o cognome;
-   - **Animale** — obbligatorio; l'elenco mostra solo gli animali del cliente selezionato;
+Tre punti di partenza, a seconda di dove ti trovi:
+
+- **Dal calendario** — clicca su uno slot libero, oppure usa il bottone **Nuovo appuntamento**: **Inizio** e **Fine** arrivano già impostati sullo slot;
+- **Dalla scheda del cliente** — bottone **Prenota**: il cliente è già selezionato, scegli solo l'animale;
+- **Dalla scheda dell'animale** — bottone **Prenota**: cliente e animale sono già selezionati e bloccati, e l'elenco dei servizi è già filtrato per il suo tipo di pelo.
+
+Dal pannello in poi il form è identico:
+
+1. Sezione **Cliente e Animale**:
+   - **Cliente** — obbligatorio, cerca per nome o cognome (già impostato nelle prenotazioni da scheda cliente o animale);
+   - **Animale** — obbligatorio; l'elenco mostra solo gli animali del cliente selezionato (già impostato nelle prenotazioni da scheda animale);
    - **Toelettatore** — opzionale, uno degli operatori del salone.
-3. Sezione **Data e Ora**: imposta **Inizio**. **Fine** è calcolata automaticamente e non è modificabile: è la somma delle durate effettive dei servizi selezionati, che possono variare per taglia e tipo di pelo dell'animale.
-4. Sezione **Dettagli**:
-   - **Stato** — predefinito **Richiesto**;
+2. Sezione **Data e Ora**: imposta **Inizio**. **Fine** è calcolata automaticamente e non è modificabile: è la somma delle durate effettive dei servizi selezionati, che possono variare per taglia e tipo di pelo dell'animale.
+3. Sezione **Dettagli**:
    - **Servizi** — solo i servizi attivi del catalogo; se l'animale ha un tipo di pelo, compaiono solo i servizi compatibili con quel manto. Per ogni servizio il **Riepilogo Costi** mostra in tempo reale prezzo e durata effettivi in base alla combinazione taglia + tipo di pelo dell'animale, più il totale e la durata complessiva;
    - **Note interne** — fino a 1000 caratteri, visibili solo allo staff.
-5. Premi **Crea**.
+
+   L'appuntamento nasce nello stato **Richiesto**: lo stato non si sceglie in creazione, cambia poi dal calendario.
+4. Premi **Crea** (dal calendario) oppure **Prenota** (dalle schede cliente e animale).
 
 ## Visualizzare e modificare
 

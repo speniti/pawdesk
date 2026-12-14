@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Customers\Tables;
 
 use App\Enums\PreferredChannel;
+use App\Filament\Resources\Customers\Actions\BookAppointment;
 use App\Filament\Resources\Customers\CustomerResource;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
@@ -64,6 +65,7 @@ class CustomersTable
                 ActionGroup::make([
                     ViewAction::make(),
                     EditAction::make(),
+                    BookAppointment::make(),
                 ])
                     ->icon(Heroicon::OutlinedEllipsisVertical),
             ])
