@@ -306,15 +306,16 @@ test('the wizard keeps the declared container and affordance copy', function () 
 });
 
 test('the wizard saves into the tenant the operator is working in', function () {
-    // Discriminative tenancy pin: the operator belongs to two tenants and
-    // the Filament default (the first attached) is deliberately NOT the
-    // one the wizard is working in. A regression that saved into the
-    // user's default tenant instead of the current one would turn this
-    // red — the other tests (single membership) cannot discriminate.
-    $defaultTenant = Tenant::factory()->create();
-    $this->admin->tenants()->attach($defaultTenant);
+    // Discriminative tenancy pin: Filament's default-tenant fallback is
+    // Arr::first(getUserTenants) — the FIRST attached membership (vendor
+    // FilamentManager::getUserDefaultTenant). The operator gets a second
+    // membership and works in THAT one, so a regression that saved into
+    // the user's default tenant instead of the current one would turn
+    // this red — the other tests (single membership) cannot discriminate.
+    $secondTenant = Tenant::factory()->create();
+    $this->admin->tenants()->attach($secondTenant);
 
-    bootFilamentPanelAs($this->admin, $this->tenant);
+    bootFilamentPanelAs($this->admin, $secondTenant);
 
     Livewire::test(ListCustomers::class)
         ->mountAction('newCustomer')
@@ -330,8 +331,8 @@ test('the wizard saves into the tenant the operator is working in', function () 
 
     expect($customer)
         ->not->toBeNull()
-        ->tenant_id->toBe($this->tenant->id)
-        ->tenant_id->not->toBe($defaultTenant->id);
+        ->tenant_id->toBe($secondTenant->id)
+        ->tenant_id->not->toBe($this->tenant->id);
 });
 
 test('stray crafted state keys never reach the writes', function () {
