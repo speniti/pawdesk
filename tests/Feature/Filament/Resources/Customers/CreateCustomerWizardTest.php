@@ -85,7 +85,14 @@ test('the first visit wizard completes customer, pet and booking in one save', f
 });
 
 test('the wizard redirects to the calendar dashboard after the save', function () {
-    ($this->boot)();
+    // A multi-tenant operator: the default tenant (the first one Filament
+    // would fall back to) is deliberately NOT the one the wizard saves
+    // into, so the assertion discriminates the pinned current-tenant URL
+    // from the no-argument fallback.
+    $otherTenant = Tenant::factory()->create();
+    $this->admin->tenants()->attach($otherTenant);
+
+    bootFilamentPanelAs($this->admin, $otherTenant);
 
     Livewire::test(CreateCustomer::class)
         ->fillForm([
@@ -95,11 +102,7 @@ test('the wizard redirects to the calendar dashboard after the save', function (
         ])
         ->call('create')
         ->assertHasNoFormErrors()
-        // The landing must be the tenant the wizard saved into, never the
-        // user's default one (multi-tenant operators).
-        ->assertRedirect(filament()->getTenant() === null
-            ? filament()->getUrl()
-            : filament()->getUrl(filament()->getTenant()));
+        ->assertRedirect(filament()->getUrl($otherTenant));
 });
 
 test('the wizard creates only the customer when the other steps are skipped', function () {
@@ -232,10 +235,13 @@ test('a manually edited end time is discarded in favor of the computed one', fun
     ]);
     $start = now()->addDay()->setTime(10, 0);
 
-    // The end time is display-only in the wizard: whatever the state
-    // carries (the field is not dehydrated), the persisted end must be the
-    // service-computed one — this discriminates the dehydrated(false)
-    // contract, which the happy path alone cannot observe.
+    // The end time is display-only in the wizard: neither dehydrated nor
+    // validated. The crafted value deliberately violates the
+    // afterOrEqual(start) rule a hydrated field would carry — without the
+    // validatedWhenNotDehydrated(false) contract the submission would be
+    // rejected with a form error instead of saving with the computed end.
+    // (The persisted value itself is service-computed by construction, so
+    // dehydrated(false) alone is not observable through the record.)
     Livewire::test(CreateCustomer::class)
         ->fillForm([
             'first_name' => 'Lidia',
@@ -244,9 +250,9 @@ test('a manually edited end time is discarded in favor of the computed one', fun
             'name' => 'Rex',
             'species' => Species::Dog->value,
             'size' => Size::Small->value,
+            'end_time' => $start->copy()->subHours(5)->format('Y-m-d H:i'),
             'start_time' => $start->format('Y-m-d H:i'),
             'services' => [(string) $service->id],
-            'end_time' => $start->copy()->addHours(5)->format('Y-m-d H:i'),
         ])
         ->call('create')
         ->assertHasNoFormErrors();

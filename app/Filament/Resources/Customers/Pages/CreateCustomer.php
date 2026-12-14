@@ -198,15 +198,17 @@ class CreateCustomer extends CreateRecord
 
         if ($tenant === null) {
             // Fail closed like the inline creation surfaces: the panel
-            // always provides a tenant, so this is a misconfigured caller
-            // — the vendor catches the halt and stops the save silently
-            // after rolling the whole wizard write back.
+            // always provides a tenant, so this is a misconfigured caller.
+            // The rollback flag is explicit because the vendor's catch of
+            // a bare Halt COMMITS the pending transaction — the customer
+            // INSERT is already inside the page transaction and must not
+            // survive a save the wizard declares failed.
             Notification::make()
                 ->title('Impossibile completare la creazione')
                 ->danger()
                 ->send();
 
-            throw new Halt;
+            throw (new Halt)->rollBackDatabaseTransaction();
         }
 
         $pet = new Pet(collect($state)->only([
