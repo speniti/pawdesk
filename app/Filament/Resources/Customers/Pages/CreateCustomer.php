@@ -11,18 +11,17 @@ use App\Filament\Resources\Pets\Schemas\PetForm;
 use App\Models\Pet;
 use App\Models\Tenant;
 use App\Services\AppointmentBookingService;
-use App\Support\PhoneNumber;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\HasWizard;
 use Filament\Resources\Pages\CreateRecord;
-use Filament\Schemas\Components\FusedGroup;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Wizard\Step;
+use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\DB;
 use Peniti\FilamentMapbox\Geocoder\AddressInfo;
-use RuntimeException;
 
 /**
  * The first-visit wizard (roadmap M4, #240): customer, pet and the first
@@ -60,6 +59,12 @@ class CreateCustomer extends CreateRecord
         'internal_notes',
     ];
 
+    // The wizard save is one write: customer, pet and appointment must
+    // commit together. The panel keeps transactions off by default, so the
+    // page opts in — the vendor wraps the whole create() in BEGIN/COMMIT
+    // and the service's own transaction becomes a savepoint inside it.
+    protected ?bool $hasDatabaseTransactions = true;
+
     protected static string $resource = CustomerResource::class;
 
     public function afterCreate(): void
@@ -95,16 +100,18 @@ class CreateCustomer extends CreateRecord
         // Skippable wizard: the schema validates every step at submission
         // (the vendor does not exclude skipped steps), so the pet fields
         // are only required when the operator actually started describing
-        // a pet — the name is the intent marker. A completed name always
-        // comes with species and size, which the pets table needs.
+        // a pet — the name is the intent marker. Selecting services on the
+        // booking step is the animal's intent marker too: both halves of a
+        // booking must be describable, or the submission is rejected, so
+        // booking input can never be silently dropped with the pet missing.
         $pet = PetForm::essentialComponents();
 
         // The name is the intent marker: empty name = the step was
         // skipped, so it must not block the submission of an
         // anagraphic-only save.
-        $pet['name']->required(false);
-        $pet['species']->required(fn (Get $get): bool => filled($get('name')));
-        $pet['size']->required(fn (Get $get): bool => filled($get('name')));
+        $pet['name']->required(fn (Get $get): bool => filled($get('services')));
+        $pet['species']->required(fn (Get $get): bool => filled($get('name')) || filled($get('services')));
+        $pet['size']->required(fn (Get $get): bool => filled($get('name')) || filled($get('services')));
 
         // The end time is computed by the booking service from the
         // services: in the wizard it is display-only (the manual end of a
@@ -114,7 +121,7 @@ class CreateCustomer extends CreateRecord
 
         $endTime = $booking['end_time'];
         assert($endTime instanceof DateTimePicker);
-        $endTime->required(false)->dehydrated(false);
+        $endTime->required(false)->dehydrated(false)->validatedWhenNotDehydrated(false);
 
         return [
             Step::make('Cliente')
@@ -124,15 +131,7 @@ class CreateCustomer extends CreateRecord
                     $customer['last_name'],
                     $customer['email'],
 
-                    FusedGroup::make([
-                        $customer['phone_country'],
-                        $customer['phone'],
-                    ])
-                        ->label('Telefono')
-                        ->helperText(fn (Get $get) => $get('phone_country') === null
-                            && str_starts_with((string) PhoneNumber::strip($get('phone')), '+')
-                            ? 'Numero internazionale non riconosciuto: scegli il paese o lascia invariato.'
-                            : null),
+                    CustomerForm::phoneGroup($customer['phone_country'], $customer['phone']),
 
                     $customer['address'],
                     $customer['notes'],
@@ -156,8 +155,10 @@ class CreateCustomer extends CreateRecord
     protected function getRedirectUrl(): string
     {
         // The calendar is the dashboard: the natural landing after a
-        // first-visit booking.
-        return Filament::getCurrentPanel()->getUrl();
+        // first-visit booking. The tenant must be pinned explicitly — the
+        // no-argument panel URL falls back to the user's default tenant,
+        // which is not necessarily the one the wizard just saved into.
+        return Filament::getCurrentPanel()->getUrl(Filament::getTenant());
     }
 
     protected function hasSkippableSteps(): bool
@@ -196,19 +197,24 @@ class CreateCustomer extends CreateRecord
         $tenant = Filament::getTenant();
 
         if ($tenant === null) {
-            throw new RuntimeException('Nessun tenant attivo: impossibile completare la creazione.');
+            // Fail closed like the inline creation surfaces: the panel
+            // always provides a tenant, so this is a misconfigured caller
+            // — the vendor catches the halt and stops the save silently
+            // after rolling the whole wizard write back.
+            Notification::make()
+                ->title('Impossibile completare la creazione')
+                ->danger()
+                ->send();
+
+            throw new Halt;
         }
 
         $pet = new Pet(collect($state)->only([
             'name',
             'species',
-            'breed',
             'sex',
-            'date_of_birth',
             'size',
             'coat',
-            'behavioral_notes',
-            'health_notes',
         ])->all());
         $pet->customer_id = $this->record->getKey();
         $pet->tenant_id = $tenant->id;

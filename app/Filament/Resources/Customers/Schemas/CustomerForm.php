@@ -43,24 +43,7 @@ class CustomerForm
                     ->icon(Heroicon::OutlinedIdentification)
                     ->schema([
                         $essentials['email'],
-
-                        // The fused prefix + number pair keeps both on one
-                        // row, the idiom for phone selectors. The group
-                        // label is the only visible label: the children
-                        // render inside plain-field-wrappers (sr-only) —
-                        // which is also why the unknown-prefix hint lives
-                        // on the group: a child helper text would never
-                        // render inside the plain wrapper.
-                        FusedGroup::make([
-                            $essentials['phone_country'],
-                            $essentials['phone'],
-                        ])
-                            ->label('Telefono')
-                            ->helperText(fn (Get $get) => $get('phone_country') === null
-                                && str_starts_with((string) PhoneNumber::strip($get('phone')), '+')
-                                ? 'Numero internazionale non riconosciuto: scegli il paese o lascia invariato.'
-                                : null),
-
+                        self::phoneGroup($essentials['phone_country'], $essentials['phone']),
                         $essentials['address'],
                     ])
                     ->columns(2),
@@ -92,6 +75,24 @@ class CustomerForm
             'address' => self::addressComponent(),
             'notes' => self::notesComponent(),
         ];
+    }
+
+    /**
+     * The fused prefix + number pair keeps both on one row, the idiom for
+     * phone selectors. The group label is the only visible label: the
+     * children render inside plain-field-wrappers (sr-only) — which is
+     * also why the unknown-prefix hint lives on the group: a child helper
+     * text would never render inside the plain wrapper. Shared by every
+     * surface that presents the full customer form (the wizard included).
+     */
+    public static function phoneGroup(Field $countryField, Field $phoneField): FusedGroup
+    {
+        return FusedGroup::make([$countryField, $phoneField])
+            ->label('Telefono')
+            ->helperText(fn (Get $get) => $get('phone_country') === null
+                && str_starts_with((string) PhoneNumber::strip($get('phone')), '+')
+                ? 'Numero internazionale non riconosciuto: scegli il paese o lascia invariato.'
+                : null);
     }
 
     private static function addressComponent(): Field

@@ -21,11 +21,12 @@ La dashboard di PawDesk è il calendario del salone (menu **Calendario**): qui s
 
 ## Creare un appuntamento
 
-Tre punti di partenza, a seconda di dove ti trovi:
+Quattro punti di partenza, a seconda di dove ti trovi:
 
 - **Dal calendario** — clicca su uno slot libero, oppure usa il bottone **Nuovo appuntamento**: **Inizio** e **Fine** arrivano già impostati sullo slot;
 - **Dalla scheda del cliente** — bottone **Prenota**: il cliente è già selezionato, scegli solo l'animale;
-- **Dalla scheda dell'animale** — bottone **Prenota**: cliente e animale sono già selezionati e bloccati, e l'elenco dei servizi è già filtrato per il suo tipo di pelo.
+- **Dalla scheda dell'animale** — bottone **Prenota**: cliente e animale sono già selezionati e bloccati, e l'elenco dei servizi è già filtrato per il suo tipo di pelo;
+- **Dal wizard "Nuovo cliente"** — per un cliente alla prima visita: cliente, animale e prenotazione in un'unica schermata (vedi [Clienti](./03-clienti.md)).
 
 Dal pannello in poi il form è identico:
 

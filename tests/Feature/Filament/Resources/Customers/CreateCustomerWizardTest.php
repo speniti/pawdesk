@@ -87,8 +87,6 @@ test('the first visit wizard completes customer, pet and booking in one save', f
 test('the wizard redirects to the calendar dashboard after the save', function () {
     ($this->boot)();
 
-    bootFilamentPanelAs($this->admin, $this->tenant);
-
     Livewire::test(CreateCustomer::class)
         ->fillForm([
             'first_name' => 'Sole',
@@ -97,7 +95,11 @@ test('the wizard redirects to the calendar dashboard after the save', function (
         ])
         ->call('create')
         ->assertHasNoFormErrors()
-        ->assertRedirect(filament()->getUrl());
+        // The landing must be the tenant the wizard saved into, never the
+        // user's default one (multi-tenant operators).
+        ->assertRedirect(filament()->getTenant() === null
+            ? filament()->getUrl()
+            : filament()->getUrl(filament()->getTenant()));
 });
 
 test('the wizard creates only the customer when the other steps are skipped', function () {
@@ -195,4 +197,63 @@ test('the wizard steps exist and the edit page stays flat', function () {
         ->html();
 
     expect(Str::contains($editHtml, 'Prenotazione'))->toBeFalse();
+});
+
+test('selecting services without describing the pet is rejected before any write', function () {
+    ($this->boot)();
+
+    $service = Service::factory()->create(['tenant_id' => $this->tenant->id]);
+
+    // Services are the animal's intent marker: with the pet step skipped,
+    // the submission cannot pass — booking input must never be silently
+    // dropped with the pet missing. This is a UI-impossible state, pinned
+    // here for crafted requests.
+    Livewire::test(CreateCustomer::class)
+        ->fillForm([
+            'first_name' => 'Gino',
+            'last_name' => 'Solari',
+            'phone' => '+39 333 121 2121',
+            'services' => [(string) $service->id],
+            'start_time' => now()->addDay()->setTime(10, 0)->format('Y-m-d H:i'),
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['name', 'species', 'size']);
+
+    expect(Customer::query()->count())->toBe(0)
+        ->and(Appointment::query()->count())->toBe(0);
+});
+
+test('a manually edited end time is discarded in favor of the computed one', function () {
+    ($this->boot)();
+
+    $service = Service::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'duration_minutes' => 60,
+    ]);
+    $start = now()->addDay()->setTime(10, 0);
+
+    // The end time is display-only in the wizard: whatever the state
+    // carries (the field is not dehydrated), the persisted end must be the
+    // service-computed one — this discriminates the dehydrated(false)
+    // contract, which the happy path alone cannot observe.
+    Livewire::test(CreateCustomer::class)
+        ->fillForm([
+            'first_name' => 'Lidia',
+            'last_name' => 'Mori',
+            'phone' => '+39 333 555 6666',
+            'name' => 'Rex',
+            'species' => Species::Dog->value,
+            'size' => Size::Small->value,
+            'start_time' => $start->format('Y-m-d H:i'),
+            'services' => [(string) $service->id],
+            'end_time' => $start->copy()->addHours(5)->format('Y-m-d H:i'),
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $appointment = Appointment::query()->latest('id')->first();
+
+    expect($appointment)
+        ->not->toBeNull()
+        ->end_time->format('H:i')->toBe('11:00');
 });

@@ -4,14 +4,13 @@ Anagrafica dei clienti del salone: recapiti, note, consensi privacy, animali e t
 
 ## Creare un cliente
 
-1. Da **Clienti** premi **Nuovo cliente**.
-2. Sezione **Dati anagrafici**: **Nome** e **Cognome** (obbligatori).
-3. Sezione **Recapiti**:
-   - **Email** — obbligatoria; non può essere già usata da un altro cliente del salone;
-   - **Telefono** — obbligatorio, in formato internazionale E.164 con prefisso paese, es. `+393331234567`;
-   - **Indirizzo** — cerca e seleziona dalla mappa.
-4. Sezione **Note** (facoltative): annotazioni sul cliente.
-5. Premi **Crea**.
+Da **Clienti** premi **Nuovo cliente**: la creazione è un wizard in tre step — i primi due facoltativi per registrare subito anche l'animale e la prima visita:
+
+1. **Cliente** — **Nome** e **Cognome** obbligatori; **Email** facoltativa (se compilata, non può essere già usata da un altro cliente del salone); **Telefono** obbligatorio, con prefisso paese selezionabile (formato E.164, es. `+393331234567`); **Indirizzo** cerca e seleziona dalla mappa; **Note** facoltative.
+2. **Animale** (facoltativo) — nome, specie, sesso, taglia e manto: compila questo step solo se vuoi registrare subito un animale.
+3. **Prenotazione** (facoltativo) — disponibile quando hai descritto un animale: scegli **servizi**, **inizio** (la fine è calcolata automaticamente) e toelettatore; l'appuntamento nasce nello stato **Richiesto**.
+
+Premi **Crea**: cliente, animale e prenotazione vengono salvati insieme e atterri sul calendario. Puoi completare indirizzo, note e dettagli dell'animale in seguito dalle rispettive pagine.
 
 ## La tabella
 
