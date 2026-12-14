@@ -92,7 +92,7 @@ test('the first visit wizard completes customer, pet and booking in one save', f
         ->and($appointment->services()->first()?->pivot->duration_minutes)->toBe(75);
 });
 
-test('the wizard creates only the customer when the other steps are skipped', function () {
+test('the wizard creates only the customer when the other steps are left empty', function () {
     ($this->boot)();
 
     ($this->mountWizard)()
@@ -118,7 +118,7 @@ test('the wizard creates only the customer when the other steps are skipped', fu
         ->and(Appointment::query()->count())->toBe(0);
 });
 
-test('the wizard creates the pet without booking when the booking step is skipped', function () {
+test('the wizard creates the pet without booking when the booking step is left empty', function () {
     ($this->boot)();
 
     ($this->mountWizard)()
@@ -315,6 +315,12 @@ test('the wizard saves into the tenant the operator is working in', function () 
     $secondTenant = Tenant::factory()->create();
     $this->admin->tenants()->attach($secondTenant);
 
+    // The discriminating power rests on the Filament default being the
+    // first attached membership. No orderBy guards that order forever:
+    // if it ever drifts, this precondition turns the test red instead of
+    // leaving it silently non-discriminative.
+    expect(filament()->getUserDefaultTenant($this->admin)->is($this->tenant))->toBeTrue();
+
     bootFilamentPanelAs($this->admin, $secondTenant);
 
     Livewire::test(ListCustomers::class)
@@ -343,9 +349,12 @@ test('stray crafted state keys never reach the writes', function () {
     $foreignPet = Pet::factory()->create(['customer_id' => $foreignCustomer->id, 'tenant_id' => $otherTenant->id]);
 
     // Crafted request: the wizard state is stuffed with foreign ids the
-    // schema does not own. The writes use allowlists and the freshly
-    // created records only, so every stray key must be ignored — not
-    // silently applied.
+    // schema does not own. The framework prunes non-owned keys from the
+    // submitted state before the action closure receives them (vendor
+    // pruneStateToMatchKeys), so this test pins the composite contract —
+    // nothing forged under the action's data path can reach the writes
+    // through the whole stack. The app-side allowlist alone is exercised
+    // by the dedicated reflection test below.
     Livewire::test(ListCustomers::class)
         ->mountAction('newCustomer')
         ->fillForm([
@@ -359,6 +368,7 @@ test('stray crafted state keys never reach the writes', function () {
         ->set('mountedActions.0.data.tenant_id', $otherTenant->id)
         ->set('mountedActions.0.data.customer_id', $foreignCustomer->id)
         ->set('mountedActions.0.data.pet_id', $foreignPet->id)
+        ->set('mountedActions.0.data.address', 'Via Forgiata 1')
         ->callMountedAction()
         ->assertHasNoFormErrors();
 
@@ -369,10 +379,51 @@ test('stray crafted state keys never reach the writes', function () {
         ->not->toBeNull()
         ->tenant_id->toBe($this->tenant->id)
         ->id->not->toBe($foreignCustomer->id)
+        ->address->toBeNull()
         ->and($pet)
         ->not->toBeNull()
         ->customer_id->toBe($customer->id)
         ->tenant_id->toBe($this->tenant->id);
+});
+
+test('the save allowlist ignores stray keys even when they reach it', function () {
+    ($this->boot)();
+
+    $otherTenant = Tenant::factory()->create();
+    $foreignCustomer = Customer::factory()->create(['tenant_id' => $otherTenant->id]);
+
+    // End-to-end, the framework drops non-owned keys before the closure
+    // sees them, so the allowlists inside saveFirstVisit are the only
+    // guard if the data path ever changes to bypass the schema (raw state
+    // reads). This is the layer where the allowlist must discriminate: a
+    // crafted payload with stray keys writes only the whitelisted fields
+    // into freshly created, correctly tenanted records.
+    $method = new ReflectionMethod(FirstVisitWizard::class, 'saveFirstVisit');
+
+    [$customer, $pet] = $method->invoke(null, [
+        'first_name' => 'Ilaria',
+        'last_name' => 'Conte',
+        'phone' => '+39 333 555 7070',
+        'name' => 'Pippo',
+        'species' => Species::Dog->value,
+        'size' => Size::Small->value,
+        'tenant_id' => $otherTenant->id,
+        'customer_id' => $foreignCustomer->id,
+        'pet_id' => 999999,
+        'breed' => 'crafted',
+        'health_notes' => 'crafted',
+    ]);
+
+    expect($customer)
+        ->not->toBeNull()
+        ->tenant_id->toBe($this->tenant->id)
+        ->id->not->toBe($foreignCustomer->id)
+        ->and($pet)
+        ->not->toBeNull()
+        ->customer_id->toBe($customer->id)
+        ->tenant_id->toBe($this->tenant->id)
+        ->breed->toBeNull()
+        ->health_notes->toBeNull();
 });
 
 test('the edit page stays flat while the wizard lives in the action', function () {

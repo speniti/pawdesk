@@ -22,6 +22,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Livewire\Component;
@@ -231,11 +232,16 @@ class FirstVisitWizard extends Action
             $customer->tenant_id = $tenant->id;
 
             // The geocoder synth produces an array state, but a crafted
-            // request can put anything under the key: the splat on a
-            // non-array would 500 (rolled back, but still an error page).
-            // Same defensive shape as the AddressInfoSynth itself.
+            // request can put anything under the key: the same Arr::only of
+            // the nine known keys the synth's own hydrate applies
+            // (AddressInfoSynth::hydrate) keeps unknown keys out of the
+            // splat, and a non-array degrades to a skip instead of a 500
+            // (which would roll back but still surface as an error page).
             if (is_array($data['address'] ?? null) && $data['address'] !== []) {
-                $customer->address = (string) new AddressInfo(...$data['address']);
+                $customer->address = (string) new AddressInfo(...Arr::only($data['address'], [
+                    'placeName', 'address', 'houseNumber', 'street',
+                    'postcode', 'place', 'region', 'country', 'coords',
+                ]));
             }
 
             $customer->save();
