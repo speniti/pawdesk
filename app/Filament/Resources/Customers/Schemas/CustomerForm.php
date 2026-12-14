@@ -61,11 +61,7 @@ class CustomerForm
                                 ? 'Numero internazionale non riconosciuto: scegli il paese o lascia invariato.'
                                 : null),
 
-                        Geocoder::make('address')
-                            ->label('Indirizzo')
-                            ->country('it')
-                            ->prefixIcon(Heroicon::OutlinedMap)
-                            ->columnSpanFull(),
+                        $essentials['address'],
                     ])
                     ->columns(2),
 
@@ -73,8 +69,7 @@ class CustomerForm
                     ->collapsed()
                     ->icon(Heroicon::OutlinedBookOpen)
                     ->schema([
-                        Textarea::make('notes')
-                            ->hiddenLabel(),
+                        $essentials['notes'],
                     ]),
             ]);
     }
@@ -89,142 +84,181 @@ class CustomerForm
     public static function essentialComponents(): array
     {
         return [
-            'first_name' => TextInput::make('first_name')
-                ->label('Nome')
-                ->required()
-                ->maxLength(255),
-
-            'last_name' => TextInput::make('last_name')
-                ->label('Cognome')
-                ->required()
-                ->maxLength(255),
-
-            // Optional (#223): minimum data at first contact. The unique
-            // rule is skipped for null by the nullable declaration, and the
-            // composite index treats NULLs as distinct. A cleared field
-            // dehydrates to NULL (never to ''), so null and empty cannot
-            // diverge in the index or in whereNull reporting.
-            'email' => TextInput::make('email')
-                ->label('Email')
-                ->email()
-                ->nullable()
-                ->maxLength(255)
-                ->dehydrateStateUsing(fn ($state) => blank($state) ? null : $state)
-                ->unique(
-                    ignoreRecord: true,
-                    modifyRuleUsing: fn (Unique $rule) => $rule->where('tenant_id', Filament::getTenant()->getKey())
-                ),
-
-            // The country selector (#230) frees the operator from knowing
-            // the ITU dial codes: the visible Italian default covers the
-            // common case and the stored number stays canonical E.164.
-            // Progressive disclosure (#231): it only appears when the value
-            // itself differs from Italy — the reveal action empties it,
-            // choosing "Italia" hides it again.
-            'phone_country' => Select::make('phone_country')
-                ->label('Prefisso')
-                ->options(DialCodes::options())
-                ->searchable()
-                ->preload()
-                ->live()
-                ->default('IT')
-                ->dehydrated(false)
-                ->hidden(fn (Get $get) => $get('phone_country') === 'IT')
-                ->afterStateUpdated(function (Set $set, Get $get, $state): void {
-                    // Deduplicate the display when the number already starts
-                    // with the newly chosen dial code: cutting the exact
-                    // duplicated prefix keeps the recomposed value
-                    // bit-identical. A different dial (a pasted foreign
-                    // number) is never touched.
-                    $raw = $get('phone');
-
-                    if (! is_string($raw)) {
-                        return;
-                    }
-
-                    $stripped = PhoneNumber::strip($raw);
-                    $dial = DialCodes::prefix($state);
-
-                    if ($stripped === null || $dial === null || ! str_starts_with($stripped, $dial)) {
-                        return;
-                    }
-
-                    $position = mb_strpos($raw, $dial);
-
-                    // str_starts_with over the raw string: only a prefix in
-                    // the very head of the input is a true duplicate — the
-                    // dial appearing later in the raw is never a reason to
-                    // cut anything.
-                    if (str_starts_with($raw, $dial) && $position !== false) {
-                        $set('phone', mb_trim(mb_substr($raw, $position + mb_strlen($dial))));
-                    }
-                }),
-
-            'phone' => TextInput::make('phone')
-                ->label('Telefono')
-                // type('tel') keeps the mobile keyboard without the
-                // validation regex that tel() would inject — the real
-                // validation is the composed E.164 rule below.
-                ->type('tel')
-                ->required()
-                ->maxLength(50)
-                // The selected country shows as an affix and composes the
-                // stored E.164 number; the same helper validates what is
-                // stored (#227, #230).
-                ->prefix(fn (Get $get) => DialCodes::prefix($get('phone_country')))
-                // Progressive disclosure (#231): the reveal button appears
-                // only while the Italian default is in place; once a
-                // different country is picked the selector itself is the
-                // affordance and the button disappears.
-                ->suffixAction(
-                    Action::make('revealCountry')
-                        ->label('Cambia prefisso')
-                        ->icon(Heroicon::OutlinedGlobeEuropeAfrica)
-                        ->hidden(fn (Get $get) => $get('phone_country') !== 'IT')
-                        ->action(fn (Set $set) => $set('phone_country', null)),
-                )
-                ->dehydrateStateUsing(fn (Get $get, $state) => PhoneNumber::compose($get('phone_country'), $state))
-                ->rule(fn (Get $get) => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
-                    // The validation runs on the composed value — the same
-                    // string the dehydration will store (#227, #230).
-                    $stripped = PhoneNumber::strip($value);
-
-                    if ($stripped === null) {
-                        // Only separators: required already covers blank input.
-                        $fail('Inserisci il numero dopo il prefisso selezionato.');
-
-                        return;
-                    }
-
-                    $composed = PhoneNumber::compose($get('phone_country'), $value);
-
-                    if ($composed !== null && preg_match('/^\+[1-9]\d{6,14}$/', $composed)) {
-                        return;
-                    }
-
-                    // Distinguish the operator-facing causes of the failure.
-                    if (str_starts_with($stripped, '+')) {
-                        $fail('Inserisci il numero in formato internazionale (E.164), es. +393331234567.');
-
-                        return;
-                    }
-
-                    if (! preg_match('/^\d{6,15}$/', $stripped)) {
-                        $fail('Inserisci solo cifre (da 6 a 15) dopo il prefisso selezionato.');
-
-                        return;
-                    }
-
-                    if (! is_string($get('phone_country'))) {
-                        $fail('Seleziona il paese per il prefisso del numero.');
-
-                        return;
-                    }
-
-                    // Digits and a country are fine: the composition exceeded
-                    // the E.164 length limit for that prefix.
-                    $fail('Il numero è troppo lungo per il prefisso selezionato.');
-                }),
+            'first_name' => self::firstNameComponent(),
+            'last_name' => self::lastNameComponent(),
+            'email' => self::emailComponent(),
+            'phone_country' => self::phoneCountryComponent(),
+            'phone' => self::phoneComponent(),
+            'address' => self::addressComponent(),
+            'notes' => self::notesComponent(),
         ];
+    }
+
+    private static function addressComponent(): Field
+    {
+        return Geocoder::make('address')
+            ->label('Indirizzo')
+            ->country('it')
+            ->prefixIcon(Heroicon::OutlinedMap)
+            ->columnSpanFull();
+    }
+
+    private static function emailComponent(): Field
+    {
+        // Optional (#223): minimum data at first contact. The unique
+        // rule is skipped for null by the nullable declaration, and the
+        // composite index treats NULLs as distinct. A cleared field
+        // dehydrates to NULL (never to ''), so null and empty cannot
+        // diverge in the index or in whereNull reporting.
+        return TextInput::make('email')
+            ->label('Email')
+            ->email()
+            ->nullable()
+            ->maxLength(255)
+            ->dehydrateStateUsing(fn ($state) => blank($state) ? null : $state)
+            ->unique(
+                ignoreRecord: true,
+                modifyRuleUsing: fn (Unique $rule) => $rule->where('tenant_id', Filament::getTenant()->getKey())
+            );
+    }
+
+    private static function firstNameComponent(): Field
+    {
+        return TextInput::make('first_name')
+            ->label('Nome')
+            ->required()
+            ->maxLength(255);
+    }
+
+    private static function lastNameComponent(): Field
+    {
+        return TextInput::make('last_name')
+            ->label('Cognome')
+            ->required()
+            ->maxLength(255);
+    }
+
+    private static function notesComponent(): Field
+    {
+        return Textarea::make('notes')
+            ->label('Note')
+            ->hiddenLabel();
+    }
+
+    private static function phoneComponent(): Field
+    {
+        return TextInput::make('phone')
+            ->label('Telefono')
+            // type('tel') keeps the mobile keyboard without the
+            // validation regex that tel() would inject — the real
+            // validation is the composed E.164 rule below.
+            ->type('tel')
+            ->required()
+            ->maxLength(50)
+            // The selected country shows as an affix and composes the
+            // stored E.164 number; the same helper validates what is
+            // stored (#227, #230).
+            ->prefix(fn (Get $get) => DialCodes::prefix($get('phone_country')))
+            // Progressive disclosure (#231): the reveal button appears
+            // only while the Italian default is in place; once a
+            // different country is picked the selector itself is the
+            // affordance and the button disappears.
+            ->suffixAction(
+                Action::make('revealCountry')
+                    ->label('Cambia prefisso')
+                    ->icon(Heroicon::OutlinedGlobeEuropeAfrica)
+                    ->hidden(fn (Get $get) => $get('phone_country') !== 'IT')
+                    ->action(fn (Set $set) => $set('phone_country', null)),
+            )
+            ->dehydrateStateUsing(fn (Get $get, $state) => PhoneNumber::compose($get('phone_country'), $state))
+            ->rule(fn (Get $get) => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                // The validation runs on the composed value — the same
+                // string the dehydration will store (#227, #230).
+                $stripped = PhoneNumber::strip($value);
+
+                if ($stripped === null) {
+                    // Only separators: required already covers blank input.
+                    $fail('Inserisci il numero dopo il prefisso selezionato.');
+
+                    return;
+                }
+
+                $composed = PhoneNumber::compose($get('phone_country'), $value);
+
+                if ($composed !== null && preg_match('/^\+[1-9]\d{6,14}$/', $composed)) {
+                    return;
+                }
+
+                // Distinguish the operator-facing causes of the failure.
+                if (str_starts_with($stripped, '+')) {
+                    $fail('Inserisci il numero in formato internazionale (E.164), es. +393331234567.');
+
+                    return;
+                }
+
+                if (! preg_match('/^\d{6,15}$/', $stripped)) {
+                    $fail('Inserisci solo cifre (da 6 a 15) dopo il prefisso selezionato.');
+
+                    return;
+                }
+
+                if (! is_string($get('phone_country'))) {
+                    $fail('Seleziona il paese per il prefisso del numero.');
+
+                    return;
+                }
+
+                // Digits and a country are fine: the composition exceeded
+                // the E.164 length limit for that prefix.
+                $fail('Il numero è troppo lungo per il prefisso selezionato.');
+            });
+    }
+
+    private static function phoneCountryComponent(): Field
+    {
+        // The country selector (#230) frees the operator from knowing
+        // the ITU dial codes: the visible Italian default covers the
+        // common case and the stored number stays canonical E.164.
+        // Progressive disclosure (#231): it only appears when the value
+        // itself differs from Italy — the reveal action empties it,
+        // choosing "Italia" hides it again.
+        return Select::make('phone_country')
+            ->label('Prefisso')
+            ->options(DialCodes::options())
+            ->searchable()
+            ->preload()
+            ->live()
+            ->default('IT')
+            ->dehydrated(false)
+            ->hidden(fn (Get $get) => $get('phone_country') === 'IT')
+            ->afterStateUpdated(function (Set $set, Get $get, $state): void {
+                // Deduplicate the display when the number already starts
+                // with the newly chosen dial code: cutting the exact
+                // duplicated prefix keeps the recomposed value
+                // bit-identical. A different dial (a pasted foreign
+                // number) is never touched.
+                $raw = $get('phone');
+
+                if (! is_string($raw)) {
+                    return;
+                }
+
+                $stripped = PhoneNumber::strip($raw);
+                $dial = DialCodes::prefix($state);
+
+                if ($stripped === null || $dial === null || ! str_starts_with($stripped, $dial)) {
+                    return;
+                }
+
+                $position = mb_strpos($raw, $dial);
+
+                // str_starts_with over the raw string: only a prefix in
+                // the very head of the input is a true duplicate — the
+                // dial appearing later in the raw is never a reason to
+                // cut anything.
+                if (str_starts_with($raw, $dial) && $position !== false) {
+                    $set('phone', mb_trim(mb_substr($raw, $position + mb_strlen($dial))));
+                }
+            });
     }
 }
