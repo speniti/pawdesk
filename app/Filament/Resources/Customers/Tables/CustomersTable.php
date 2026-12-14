@@ -6,10 +6,10 @@ namespace App\Filament\Resources\Customers\Tables;
 
 use App\Enums\PreferredChannel;
 use App\Filament\Resources\Customers\Actions\BookAppointment;
+use App\Filament\Resources\Customers\Actions\FirstVisitWizard;
 use App\Filament\Resources\Customers\CustomerResource;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -75,6 +75,10 @@ class CustomersTable
             ->emptyStateHeading('Nessun cliente trovato')
             ->emptyStateDescription('Prova a rimuovere i filtri oppure creane uno nuovo.')
             ->emptyStateIcon(CustomerResource::getNavigationIcon())
-            ->emptyStateActions([CreateAction::make()->label('Nuovo cliente')]);
+            // The wizard, not the create page action: the page is gone
+            // (rework ruling on #240, 14/12/2026) and the empty table is
+            // exactly the "first client of a new salon" case the wizard
+            // exists for.
+            ->emptyStateActions([FirstVisitWizard::make()]);
     }
 }

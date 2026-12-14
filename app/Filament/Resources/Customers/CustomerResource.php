@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Customers;
 
-use App\Filament\Resources\Customers\Pages\CreateCustomer;
 use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Resources\Customers\Pages\ViewCustomer;
@@ -45,9 +44,11 @@ class CustomerResource extends Resource
 
     public static function getPages(): array
     {
+        // The create page is gone: the first-visit wizard is an action
+        // (rework ruling on #240, 14/12/2026), mounted from the list header
+        // and the calendar toolbar instead of a full-page form.
         return [
             'index' => ListCustomers::route('/'),
-            'create' => CreateCustomer::route('/create'),
             'view' => ViewCustomer::route('/{record}'),
             'edit' => EditCustomer::route('/{record}/edit'),
         ];

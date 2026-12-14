@@ -6,8 +6,9 @@ use App\Enums\AppointmentStatus;
 use App\Enums\Coat;
 use App\Enums\Size;
 use App\Enums\Species;
-use App\Filament\Resources\Customers\Pages\CreateCustomer;
+use App\Filament\Resources\Customers\Actions\FirstVisitWizard;
 use App\Filament\Resources\Customers\Pages\EditCustomer;
+use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Models\Appointment;
 use App\Models\Customer;
 use App\Models\Pet;
@@ -15,7 +16,9 @@ use App\Models\Service;
 use App\Models\Tenant;
 use App\Models\User;
 use Filament\Forms\Components\Select;
+use Filament\Schemas\Components\Wizard\Step;
 use Illuminate\Support\Str;
+use Livewire\Component;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -24,6 +27,9 @@ beforeEach(function () {
     $this->admin = User::factory()->admin()->forTenant($this->tenant)->create();
 
     $this->boot = fn () => bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $this->mountWizard = fn (): \Livewire\Features\SupportTesting\Testable => Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer');
 });
 
 test('the first visit wizard completes customer, pet and booking in one save', function () {
@@ -39,7 +45,7 @@ test('the first visit wizard completes customer, pet and booking in one save', f
     ]);
     $start = now()->addDay()->setTime(10, 0);
 
-    Livewire::test(CreateCustomer::class)
+    ($this->mountWizard)()
         ->fillForm([
             'first_name' => 'Marina',
             'last_name' => 'Conti',
@@ -52,8 +58,9 @@ test('the first visit wizard completes customer, pet and booking in one save', f
             'start_time' => $start->format('Y-m-d H:i'),
             'services' => [(string) $service->id],
         ])
-        ->call('create')
-        ->assertHasNoFormErrors();
+        ->callMountedAction()
+        ->assertHasNoFormErrors()
+        ->assertNotified('Cliente, animale e appuntamento registrati');
 
     $customer = Customer::query()->where('email', 'marina.conti@example.com')->first();
 
@@ -84,39 +91,19 @@ test('the first visit wizard completes customer, pet and booking in one save', f
         ->and($appointment->services()->first()?->pivot->duration_minutes)->toBe(75);
 });
 
-test('the wizard redirects to the calendar dashboard after the save', function () {
-    // A multi-tenant operator: the default tenant (the first one Filament
-    // would fall back to) is deliberately NOT the one the wizard saves
-    // into, so the assertion discriminates the pinned current-tenant URL
-    // from the no-argument fallback.
-    $otherTenant = Tenant::factory()->create();
-    $this->admin->tenants()->attach($otherTenant);
-
-    bootFilamentPanelAs($this->admin, $otherTenant);
-
-    Livewire::test(CreateCustomer::class)
-        ->fillForm([
-            'first_name' => 'Sole',
-            'last_name' => 'Riva',
-            'phone' => '+39 333 888 9999',
-        ])
-        ->call('create')
-        ->assertHasNoFormErrors()
-        ->assertRedirect(filament()->getUrl($otherTenant));
-});
-
 test('the wizard creates only the customer when the other steps are skipped', function () {
     ($this->boot)();
 
-    Livewire::test(CreateCustomer::class)
+    ($this->mountWizard)()
         ->fillForm([
             'first_name' => 'Paolo',
             'last_name' => 'Neri',
             'phone' => '+39 333 333 3333',
             'notes' => 'solo anagrafica per ora',
         ])
-        ->call('create')
-        ->assertHasNoFormErrors();
+        ->callMountedAction()
+        ->assertHasNoFormErrors()
+        ->assertNotified('Cliente registrato');
 
     $customer = Customer::query()->where('last_name', 'Neri')->first();
 
@@ -130,7 +117,7 @@ test('the wizard creates only the customer when the other steps are skipped', fu
 test('the wizard creates the pet without booking when the booking step is skipped', function () {
     ($this->boot)();
 
-    Livewire::test(CreateCustomer::class)
+    ($this->mountWizard)()
         ->fillForm([
             'first_name' => 'Elena',
             'last_name' => 'Fassi',
@@ -139,8 +126,9 @@ test('the wizard creates the pet without booking when the booking step is skippe
             'species' => Species::Dog->value,
             'size' => Size::Medium->value,
         ])
-        ->call('create')
-        ->assertHasNoFormErrors();
+        ->callMountedAction()
+        ->assertHasNoFormErrors()
+        ->assertNotified('Cliente e animale registrati');
 
     $customer = Customer::query()->where('last_name', 'Fassi')->first();
 
@@ -153,7 +141,7 @@ test('the wizard creates the pet without booking when the booking step is skippe
 test('partial pet data is rejected before any record is written', function () {
     ($this->boot)();
 
-    Livewire::test(CreateCustomer::class)
+    ($this->mountWizard)()
         ->fillForm([
             'first_name' => 'Dario',
             'last_name' => 'Verdi',
@@ -161,45 +149,11 @@ test('partial pet data is rejected before any record is written', function () {
             'name' => 'Rex',
             'size' => Size::Medium->value,
         ])
-        ->call('create')
-        ->assertHasFormErrors(['species']);
+        ->callMountedAction()
+        ->assertHasActionErrors(['species']);
 
     expect(Customer::query()->where('last_name', 'Verdi')->first())->toBeNull()
         ->and(Pet::query()->count())->toBe(0);
-});
-
-test('the wizard pre-filters the services by the coat chosen for the pet', function () {
-    ($this->boot)();
-
-    $longCoatService = Service::factory()->create(['tenant_id' => $this->tenant->id, 'coat' => Coat::Long]);
-    $neutralService = Service::factory()->create(['tenant_id' => $this->tenant->id, 'coat' => null]);
-    $shortCoatService = Service::factory()->create(['tenant_id' => $this->tenant->id, 'coat' => Coat::Short]);
-
-    Livewire::test(CreateCustomer::class)
-        ->fillForm(['coat' => Coat::Long->value])
-        ->assertFormFieldExists('services', function (Select $field) use ($longCoatService, $neutralService, $shortCoatService) {
-            $options = $field->getOptions();
-
-            expect($options)->toHaveKey((string) $longCoatService->id)
-                ->and($options)->toHaveKey((string) $neutralService->id)
-                ->and($options)->not->toHaveKey((string) $shortCoatService->id);
-
-            return true;
-        });
-});
-
-test('the wizard steps exist and the edit page stays flat', function () {
-    ($this->boot)();
-
-    Livewire::test(CreateCustomer::class)
-        ->assertSee('Cliente')
-        ->assertSee('Animale')
-        ->assertSee('Prenotazione');
-
-    $editHtml = Livewire::test(EditCustomer::class, ['record' => Customer::factory()->create(['tenant_id' => $this->tenant->id])->id])
-        ->html();
-
-    expect(Str::contains($editHtml, 'Prenotazione'))->toBeFalse();
 });
 
 test('selecting services without describing the pet is rejected before any write', function () {
@@ -211,7 +165,7 @@ test('selecting services without describing the pet is rejected before any write
     // the submission cannot pass — booking input must never be silently
     // dropped with the pet missing. This is a UI-impossible state, pinned
     // here for crafted requests.
-    Livewire::test(CreateCustomer::class)
+    ($this->mountWizard)()
         ->fillForm([
             'first_name' => 'Gino',
             'last_name' => 'Solari',
@@ -219,11 +173,31 @@ test('selecting services without describing the pet is rejected before any write
             'services' => [(string) $service->id],
             'start_time' => now()->addDay()->setTime(10, 0)->format('Y-m-d H:i'),
         ])
-        ->call('create')
-        ->assertHasFormErrors(['name', 'species', 'size']);
+        ->callMountedAction()
+        ->assertHasActionErrors(['name', 'species', 'size']);
 
     expect(Customer::query()->count())->toBe(0)
         ->and(Appointment::query()->count())->toBe(0);
+});
+
+test('the wizard pre-filters the services by the coat chosen for the pet', function () {
+    ($this->boot)();
+
+    $longCoatService = Service::factory()->create(['tenant_id' => $this->tenant->id, 'coat' => Coat::Long]);
+    $neutralService = Service::factory()->create(['tenant_id' => $this->tenant->id, 'coat' => null]);
+    $shortCoatService = Service::factory()->create(['tenant_id' => $this->tenant->id, 'coat' => Coat::Short]);
+
+    ($this->mountWizard)()
+        ->fillForm(['coat' => Coat::Long->value])
+        ->assertFormFieldExists('services', function (Select $field) use ($longCoatService, $neutralService, $shortCoatService) {
+            $options = $field->getOptions();
+
+            expect($options)->toHaveKey((string) $longCoatService->id)
+                ->and($options)->toHaveKey((string) $neutralService->id)
+                ->and($options)->not->toHaveKey((string) $shortCoatService->id);
+
+            return true;
+        });
 });
 
 test('a manually edited end time is discarded in favor of the computed one', function () {
@@ -242,7 +216,7 @@ test('a manually edited end time is discarded in favor of the computed one', fun
     // rejected with a form error instead of saving with the computed end.
     // (The persisted value itself is service-computed by construction, so
     // dehydrated(false) alone is not observable through the record.)
-    Livewire::test(CreateCustomer::class)
+    ($this->mountWizard)()
         ->fillForm([
             'first_name' => 'Lidia',
             'last_name' => 'Mori',
@@ -254,7 +228,7 @@ test('a manually edited end time is discarded in favor of the computed one', fun
             'start_time' => $start->format('Y-m-d H:i'),
             'services' => [(string) $service->id],
         ])
-        ->call('create')
+        ->callMountedAction()
         ->assertHasNoFormErrors();
 
     $appointment = Appointment::query()->latest('id')->first();
@@ -262,4 +236,62 @@ test('a manually edited end time is discarded in favor of the computed one', fun
     expect($appointment)
         ->not->toBeNull()
         ->end_time->format('H:i')->toBe('11:00');
+});
+
+test('the optional steps announce themselves as optional', function () {
+    ($this->boot)();
+
+    // The vendor wizard marks skippable steps server-side only (no visual
+    // marker on the next button): the description is the visible contract
+    // that the "solo anagrafica" outcome exists. This is the affordance the
+    // product owner missed in the full-page implementation (rework ruling
+    // on #240, 14/12/2026).
+    $component = ($this->mountWizard)();
+
+    /** @var Filament\Actions\Contracts\HasActions&Component $mountedPage */
+    $mountedPage = $component->instance();
+    $schemaName = $mountedPage->getMountedActionSchemaName();
+
+    /** @var Filament\Schemas\Schema $mountedSchema */
+    $mountedSchema = $mountedPage->{$schemaName};
+
+    $steps = collect($mountedSchema->getFlatComponents(withHidden: true))
+        ->filter(fn ($component): bool => $component instanceof Step)
+        ->values();
+
+    expect($steps)->toHaveCount(3)
+        ->and($steps[0]->getLabel())->toBe('Cliente')
+        ->and($steps[0]->getDescription())->toBeNull()
+        ->and($steps[1]->getLabel())->toBe('Animale')
+        ->and($steps[1]->getDescription())->toBe('Facoltativo — puoi aggiungere l\'animale anche più tardi.')
+        ->and($steps[2]->getLabel())->toBe('Prenotazione')
+        ->and($steps[2]->getDescription())->toBe('Facoltativa — prenota subito la prima visita, oppure registra solo l\'anagrafica.');
+});
+
+test('the wizard action is offered to members and denied to non-members', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ListCustomers::class)
+        ->assertActionVisible('newCustomer');
+
+    expect(FirstVisitWizard::make()->isAuthorized())->toBeTrue();
+
+    $outsider = User::factory()->admin()->forTenant(Tenant::factory()->create())->create();
+
+    // The action-level gate is defense in depth: the page surface already
+    // requires the same staff-and-membership predicate, so a non-member
+    // cannot reach the list to observe the hidden action end-to-end. The
+    // wiring is pinned at the action itself — plain actions have no
+    // automatic policy authorization (vendor CanBeAuthorized).
+    bootFilamentPanelAs($outsider, $this->tenant);
+    expect(FirstVisitWizard::make()->isAuthorized())->toBeFalse();
+});
+
+test('the edit page stays flat while the wizard lives in the action', function () {
+    ($this->boot)();
+
+    $editHtml = Livewire::test(EditCustomer::class, ['record' => Customer::factory()->create(['tenant_id' => $this->tenant->id])->id])
+        ->html();
+
+    expect(Str::contains($editHtml, 'Prenotazione'))->toBeFalse();
 });

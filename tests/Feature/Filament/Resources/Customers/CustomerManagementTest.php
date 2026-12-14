@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Enums\PreferredChannel;
-use App\Filament\Resources\Customers\Pages\CreateCustomer;
 use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Models\Customer;
@@ -21,14 +20,14 @@ beforeEach(function () {
 test('admin can create a customer', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(CreateCustomer::class)
+    Livewire::test(ListCustomers::class)->mountAction('newCustomer')
         ->fillForm([
             'first_name' => 'Mario',
             'last_name' => 'Rossi',
             'email' => 'mario.rossi@example.com',
             'phone' => '+39021234567',
         ])
-        ->call('create')
+        ->callMountedAction()
         ->assertNotified();
 
     $customer = Customer::where('email', 'mario.rossi@example.com')->first();
@@ -78,15 +77,15 @@ test('duplicate email for same tenant fails validation', function () {
 
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(CreateCustomer::class)
+    Livewire::test(ListCustomers::class)->mountAction('newCustomer')
         ->fillForm([
             'first_name' => 'Mario',
             'last_name' => 'Rossi',
             'email' => 'shared@example.com',
             'phone' => '+39021234567',
         ])
-        ->call('create')
-        ->assertHasFormErrors(['email']);
+        ->callMountedAction()
+        ->assertHasActionErrors(['email']);
 });
 
 test('duplicate email for different tenant is allowed', function () {
@@ -98,14 +97,14 @@ test('duplicate email for different tenant is allowed', function () {
 
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(CreateCustomer::class)
+    Livewire::test(ListCustomers::class)->mountAction('newCustomer')
         ->fillForm([
             'first_name' => 'Mario',
             'last_name' => 'Rossi',
             'email' => 'shared@example.com',
             'phone' => '+39021234567',
         ])
-        ->call('create')
+        ->callMountedAction()
         ->assertNotified();
 
     expect(Customer::withoutGlobalScopes()->where('email', 'shared@example.com')->count())->toBe(2);

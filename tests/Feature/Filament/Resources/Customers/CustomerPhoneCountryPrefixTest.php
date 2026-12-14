@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use App\Filament\Resources\Customers\Pages\CreateCustomer;
 use App\Filament\Resources\Customers\Pages\EditCustomer;
+use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Widgets\AppointmentCalendar;
 use App\Models\Customer;
 use App\Models\Tenant;
@@ -20,14 +20,15 @@ beforeEach(function () {
 test('the country selector composes the e164 number on save', function (string $country, string $national, string $expected) {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(CreateCustomer::class)
+    Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer')
         ->fillForm([
             'first_name' => 'Paolo',
             'last_name' => 'Neri',
             'phone_country' => $country,
             'phone' => $national,
         ])
-        ->call('create')
+        ->callMountedAction()
         ->assertHasNoFormErrors();
 
     $customer = Customer::query()->where('first_name', 'Paolo')->first();
@@ -46,16 +47,18 @@ test('the italian prefix is the visible default', function () {
 
     // The untouched selector means the operator never typed a prefix: the
     // stored number is composed with the visible Italian default.
-    Livewire::test(CreateCustomer::class)
+    Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer')
         ->assertSchemaStateSet(['phone_country' => 'IT']);
 
-    Livewire::test(CreateCustomer::class)
+    Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer')
         ->fillForm([
             'first_name' => 'Anna',
             'last_name' => 'Neri',
             'phone' => '333 123 4567',
         ])
-        ->call('create')
+        ->callMountedAction()
         ->assertHasNoFormErrors();
 
     $customer = Customer::query()->where('first_name', 'Anna')->first();
@@ -68,7 +71,8 @@ test('the italian prefix is the visible default', function () {
 test('the country selector is hidden on the italian default', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(CreateCustomer::class)
+    Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer')
         ->assertFormFieldExists('phone_country', fn ($field) => $field->isHidden())
         ->assertActionVisible(TestAction::make('revealCountry')->schemaComponent('phone'));
 });
@@ -76,7 +80,8 @@ test('the country selector is hidden on the italian default', function () {
 test('the reveal action empties the country and shows the selector', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    $component = Livewire::test(CreateCustomer::class)
+    $component = Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer')
         ->callAction(TestAction::make('revealCountry')->schemaComponent('phone'));
 
     $component->assertSchemaStateSet(['phone_country' => null])
@@ -87,7 +92,8 @@ test('the reveal action empties the country and shows the selector', function ()
 test('choosing italy hides the selector again', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(CreateCustomer::class)
+    Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer')
         ->callAction(TestAction::make('revealCountry')->schemaComponent('phone'))
         ->fillForm(['phone_country' => 'IT'])
         ->assertFormFieldExists('phone_country', fn ($field) => $field->isHidden());
@@ -96,7 +102,8 @@ test('choosing italy hides the selector again', function () {
 test('a full international paste keeps its own prefix', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(CreateCustomer::class)
+    Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer')
         ->fillForm([
             'first_name' => 'Bruno',
             'last_name' => 'Rossi',
@@ -104,7 +111,7 @@ test('a full international paste keeps its own prefix', function () {
             // italianization ever happens.
             'phone' => '+44 20 1234 5678',
         ])
-        ->call('create')
+        ->callMountedAction()
         ->assertHasNoFormErrors();
 
     $customer = Customer::query()->where('first_name', 'Bruno')->first();
@@ -117,14 +124,15 @@ test('a full international paste keeps its own prefix', function () {
 test('letters in the national number are rejected', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(CreateCustomer::class)
+    Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer')
         ->fillForm([
             'first_name' => 'Carla',
             'last_name' => 'Bianchi',
             'phone' => 'abc12345',
         ])
-        ->call('create')
-        ->assertHasFormErrors(['phone']);
+        ->callMountedAction()
+        ->assertHasActionErrors(['phone']);
 
     expect(Customer::query()->where('first_name', 'Carla')->first())->toBeNull();
 });
@@ -132,15 +140,16 @@ test('letters in the national number are rejected', function () {
 test('an empty selector rejects the national number', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    Livewire::test(CreateCustomer::class)
+    Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer')
         ->fillForm([
             'first_name' => 'Dario',
             'last_name' => 'Verdi',
             'phone_country' => null,
             'phone' => '333 123 4567',
         ])
-        ->call('create')
-        ->assertHasFormErrors(['phone']);
+        ->callMountedAction()
+        ->assertHasActionErrors(['phone']);
 
     expect(Customer::query()->where('first_name', 'Dario')->first())->toBeNull();
 });
@@ -210,14 +219,18 @@ test('choosing the country deduplicates a pasted same-prefix number', function (
     // Paste the full Italian number, then reveal and pick Italy: the exact
     // '+39' prefix is removed from the display because compose would add it
     // back bit-identically. A different country never touches the paste.
-    $component = Livewire::test(CreateCustomer::class)
+    $component = Livewire::test(ListCustomers::class)
+        ->mountAction('newCustomer')
         ->fillForm([
             'first_name' => 'Fabio',
             'last_name' => 'Conti',
             'phone' => '+39 333 123 4567',
         ])
         ->callAction(TestAction::make('revealCountry')->schemaComponent('phone'))
-        ->set('data.phone_country', 'IT');
+        // The explicit set is the real Livewire update that triggers the
+        // dedup hook — and inside a mounted action the wizard state lives
+        // under the action's data path, not under the flat page form.
+        ->set('mountedActions.0.data.phone_country', 'IT');
 
     $component->assertSchemaStateSet(['phone' => '333 123 4567'])
         // Picking Italy again hides the selector: the visibility derives
@@ -234,7 +247,7 @@ test('choosing the country deduplicates a pasted same-prefix number', function (
         'phone_country' => 'FR',
         'phone' => '+44 20 1234 5678',
     ])
-        ->set('data.phone_country', 'DE')
+        ->set('mountedActions.0.data.phone_country', 'DE')
         ->assertSchemaStateSet(['phone' => '+44 20 1234 5678'])
         ->assertFormFieldExists('phone_country', fn ($field) => ! $field->isHidden());
 });
