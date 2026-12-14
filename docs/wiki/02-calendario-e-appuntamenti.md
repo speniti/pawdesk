@@ -35,9 +35,10 @@ Dal pannello in poi il form è identico:
    - **Toelettatore** — opzionale, uno degli operatori del salone.
 2. Sezione **Data e Ora**: imposta **Inizio**. **Fine** è calcolata automaticamente e non è modificabile: è la somma delle durate effettive dei servizi selezionati, che possono variare per taglia e tipo di pelo dell'animale.
 3. Sezione **Dettagli**:
-   - **Stato** — predefinito **Richiesto**;
    - **Servizi** — solo i servizi attivi del catalogo; se l'animale ha un tipo di pelo, compaiono solo i servizi compatibili con quel manto. Per ogni servizio il **Riepilogo Costi** mostra in tempo reale prezzo e durata effettivi in base alla combinazione taglia + tipo di pelo dell'animale, più il totale e la durata complessiva;
    - **Note interne** — fino a 1000 caratteri, visibili solo allo staff.
+
+   L'appuntamento nasce nello stato **Richiesto**: lo stato non si sceglie in creazione, cambia poi dal calendario.
 4. Premi **Crea** (dal calendario) oppure **Prenota** (dalle schede cliente e animale).
 
 ## Visualizzare e modificare

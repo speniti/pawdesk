@@ -32,6 +32,15 @@ use Livewire\Component;
  * its hiddenOn('create') in the shared form. The name is therefore pinned
  * and validated (the ?string parameter only preserves the parent's
  * signature for LSP).
+ *
+ * Gate note: the authorize('create', Appointment::class) ability resolves
+ * against the page's record first (the vendor prepends the action record
+ * to the Gate arguments), so the pet page checks PetPolicy::create, the
+ * customer page CustomerPolicy::create and the calendar
+ * AppointmentPolicy::create. The three predicates are identical today
+ * (staff + tenant membership); if they ever drift, the closure form
+ * ->authorize(fn (): bool => Gate::allows('create', Appointment::class))
+ * pins the appointment policy on every surface.
  */
 class BookAppointment extends Action
 {
@@ -75,33 +84,38 @@ class BookAppointment extends Action
                 // below would lose the booking target.
                 $schema->model(Appointment::class);
 
-                return AppointmentForm::configure($schema);
+                $configured = AppointmentForm::configure($schema);
+
+                // The booking is bound to the record, so the identifying
+                // selects are locked here — in the schema closure, not in
+                // mountUsing: the closure re-evaluates on every Livewire
+                // request while the modal is open (live() updates,
+                // validation errors, submit), whereas mountUsing runs once
+                // at mount and its mutations would vanish from the second
+                // request on. withHidden: true because the pet select is
+                // invisible until the customer state is filled, and an
+                // invisible component is not reachable otherwise. Disabled
+                // fields are not dehydrated (vendor CanBeDisabled sets
+                // saved(false)), so this state never reaches the service:
+                // the context ids forced in the action below are the only
+                // source — and the service guard rejects any pair the
+                // record itself cannot own.
+                $configured->getComponentByStatePath('customer_id', withHidden: true)?->disabled();
+
+                if ($record instanceof Pet) {
+                    $configured->getComponentByStatePath('pet_id', withHidden: true)?->disabled();
+                }
+
+                return $configured;
             })
             // An explicit fill skips the field defaults (vendor fill():
             // defaults only hydrate a null fill), so the start is filled
-            // here with the same minute precision the calendar uses. The
-            // context fields are locked here and not in the schema closure
-            // on purpose: the schema may be evaluated before the action is
-            // bound to the page's record, while mount always runs with it.
-            // The lock happens after the fill: the pet select is invisible
-            // while the customer state is empty, and an invisible component
-            // is not reachable for the mutation. A select that could still
-            // be edited would lie about where the booking lands — and
-            // disabled fields are not dehydrated (vendor CanBeDisabled sets
-            // saved(false)), so the state of these fields never reaches the
-            // service: the context ids forced in the action below are the
-            // only source.
+            // here with the same minute precision the calendar uses.
             ->mountUsing(function (Schema $schema, ?Model $record): void {
                 $schema->fill([
                     ...self::contextIds($record),
                     'start_time' => Carbon::now()->format('Y-m-d H:i'),
                 ]);
-
-                $schema->getComponentByStatePath('customer_id')?->disabled();
-
-                if ($record instanceof Pet) {
-                    $schema->getComponentByStatePath('pet_id')?->disabled();
-                }
             })
             ->action(function (array $data, ?Model $record, Component $livewire): void {
                 $appointment = app(AppointmentBookingService::class)->create([

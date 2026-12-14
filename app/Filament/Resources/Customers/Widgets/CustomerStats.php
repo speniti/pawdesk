@@ -14,6 +14,11 @@ class CustomerStats extends BaseWidget
 {
     public ?Model $record = null;
 
+    // Appointments are booked from page-level actions outside this
+    // component (the booking slide-over on the same page): without the
+    // listener the counters would stay stale after a booking.
+    protected $listeners = ['appointment-created' => '$refresh'];
+
     protected ?string $pollingInterval = null;
 
     protected function getStats(): array

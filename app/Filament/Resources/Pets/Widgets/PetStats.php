@@ -17,6 +17,11 @@ class PetStats extends BaseWidget
     /** @var int | array<string, ?int> | null */
     protected int|array|null $columns = 2;
 
+    // Appointments are booked from page-level actions outside this
+    // component (the booking slide-over on the same page): without the
+    // listener the counters would stay stale after a booking.
+    protected $listeners = ['appointment-created' => '$refresh'];
+
     protected ?string $pollingInterval = null;
 
     protected function getStats(): array

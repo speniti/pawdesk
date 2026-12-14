@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Enums\AppointmentStatus;
 use App\Enums\Coat;
 use App\Enums\Size;
+use App\Filament\Resources\Customers\Actions\BookAppointment;
+use App\Filament\Resources\Pets\Pages\EditPet;
 use App\Filament\Resources\Pets\Pages\ViewPet;
 use App\Filament\Resources\Pets\RelationManagers\AppointmentsRelationManager;
 use App\Models\Appointment;
@@ -85,6 +87,13 @@ test('the booking modal locks pet and owner and pre-filters the services', funct
 
     bootFilamentPanelAs($this->admin, $this->tenant);
 
+    // The slide-over header names the booking target; the modal content is
+    // not part of the mounted page HTML, so the description is pinned at
+    // the action boundary.
+    expect(BookAppointment::make()->record($pet)->getModalDescription())
+        ->toBe($pet->name.' — '.$customer->fullName)
+        ->and(BookAppointment::make()->getModalDescription())->toBeNull();
+
     Livewire::test(ViewPet::class, ['record' => $pet->id])
         ->mountAction('create')
         ->assertFormFieldExists('customer_id', fn (Select $field) => $field->isDisabled())
@@ -107,6 +116,39 @@ test('the booking modal locks pet and owner and pre-filters the services', funct
         });
 });
 
+test('the locks survive the livewire requests that follow the mount', function () {
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+    $service = Service::factory()->create(['tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // The schema closure re-evaluates on every request while the modal is
+    // open (the services select is live()), while mountUsing runs only
+    // once: a lock applied at mount would silently vanish from the second
+    // request on — fields editable again, inline creation back. This
+    // second request is where the regression this test pins used to live.
+    Livewire::test(ViewPet::class, ['record' => $pet->id])
+        ->mountAction('create')
+        ->set('mountedActions.0.data.services', [(string) $service->id])
+        ->assertFormFieldExists('customer_id', fn (Select $field) => $field->isDisabled())
+        ->assertFormFieldExists('pet_id', fn (Select $field) => $field->isDisabled())
+        ->assertActionDoesNotExist(TestAction::make('createOption')->schemaComponent('customer_id'))
+        ->assertActionDoesNotExist(TestAction::make('createOption')->schemaComponent('pet_id'));
+});
+
+test('the booking action does not exist outside the pet view page', function () {
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // The ruling keeps the booking entry point on the pet's view page
+    // only: no booking affordance while editing the anagraphic.
+    Livewire::test(EditPet::class, ['record' => $pet->id])
+        ->assertActionDoesNotExist('create');
+});
+
 test('tampered identification state never moves the booking away from the pet record', function () {
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
     $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
@@ -116,9 +158,11 @@ test('tampered identification state never moves the booking away from the pet re
     bootFilamentPanelAs($this->admin, $this->tenant);
     $start = now()->addDay()->setTime(9, 0);
 
-    // Both selects are disabled and therefore not dehydrated: whatever the
-    // state carries, the action writes the record's pair — and the service
-    // guard would reject any pair the record itself cannot own.
+    // Both selects are disabled (schema lock) and therefore not dehydrated:
+    // whatever the state carries, the action writes the record's pair — and
+    // the service guard would reject any pair the record itself cannot
+    // own. The state assertion keeps the test honest if a future vendor
+    // ever stops filling disabled fields here.
     Livewire::test(ViewPet::class, ['record' => $pet->id])
         ->mountAction('create')
         ->fillForm([
@@ -126,6 +170,10 @@ test('tampered identification state never moves the booking away from the pet re
             'pet_id' => (string) $otherPet->id,
             'start_time' => $start->format('Y-m-d H:i'),
             'end_time' => $start->copy()->addHour()->format('Y-m-d H:i'),
+        ])
+        ->assertSchemaStateSet([
+            'customer_id' => (string) $other->id,
+            'pet_id' => (string) $otherPet->id,
         ])
         ->callMountedAction()
         ->assertHasNoFormErrors();

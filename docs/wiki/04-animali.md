@@ -31,5 +31,5 @@ Statistiche in alto: **Spesa totale** e numero di **Appuntamenti**.
 - **Dati anagrafici** — data di nascita e link al proprietario.
 - **Caratteristiche fisiche** — specie, razza, sesso, taglia, manto.
 - **Note comportamentali** e **Note sanitarie**.
-- Scheda **Appuntamenti** — storico in sola lettura (inizio, stato, fine, note interne). Le nuove prenotazioni si fanno dal bottone **Prenota** in cima alla scheda (cliente e animale già impostati) oppure dal [calendario](./02-calendario-e-appuntamenti.md); le modifiche agli appuntamenti esistenti si fanno solo dal calendario.
+- Scheda **Appuntamenti** — storico in sola lettura (inizio, stato, fine, note interne). Le nuove prenotazioni si fanno dal bottone **Prenota** in cima alla scheda (cliente e animale già impostati), dalla scheda del cliente oppure dal [calendario](./02-calendario-e-appuntamenti.md); le modifiche agli appuntamenti esistenti si fanno solo dal calendario.
 - Scheda **Trattamenti** — trattamenti collegati all'animale.
