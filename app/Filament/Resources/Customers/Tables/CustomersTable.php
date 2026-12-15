@@ -51,6 +51,7 @@ class CustomersTable
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
+            ->persistFiltersInSession()
             ->filters([
                 SelectFilter::make('preferred_channel')
                     ->label('Canale preferito')

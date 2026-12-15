@@ -18,6 +18,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class ServicesTable
 {
@@ -65,6 +66,9 @@ class ServicesTable
                     ->color(fn (ServiceStatus $state): string => $state->getColor()),
             ])
             ->defaultSort('category', 'asc')
+            // Tiebreak deterministico a parità di categoria (#251): il sort
+            // dell'utente, quando c'è, viene applicato dopo ed è primario.
+            ->modifyQueryUsing(fn (Builder $query) => $query->orderBy('name'))
             ->filters([
                 SelectFilter::make('category')
                     ->label('Categoria')

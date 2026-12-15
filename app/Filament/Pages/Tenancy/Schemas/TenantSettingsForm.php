@@ -23,6 +23,26 @@ class TenantSettingsForm
     {
         return $schema
             ->components([
+                Section::make('Dati del salone')
+                    ->description("L'identità del salone nell'app.")
+                    ->aside()
+                    ->schema([
+                        TextInput::make('name')
+                            ->label('Nome del salone')
+                            ->required()
+                            ->maxLength(255),
+
+                        // L'URL del salone (/{slug}) non è mai input
+                        // dell'operatore: il campo è disabilitato e i
+                        // disabilitati non deidrano — un payload crafted non
+                        // può spostare il salone di indirizzo (#251).
+                        TextInput::make('slug')
+                            ->label('Identificativo URL')
+                            ->disabled()
+                            ->helperText("Identifica il salone nell'indirizzo di PawDesk: non è modificabile."),
+                    ])
+                    ->columns(1),
+
                 Section::make('Orari di apertura')
                     ->description('Definisci gli orari di apertura per ogni giorno della settimana. Lascia vuoto per i giorni di chiusura.')
                     ->aside()

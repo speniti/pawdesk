@@ -63,7 +63,9 @@ class ServiceForm
                             ->required()
                             ->numeric()
                             ->minValue(0)
-                            ->formatStateUsing(fn ($state): ?float => $state ? $state / 100 : null)
+                            // is_numeric e non truthy: un prezzo di 0 € è
+                            // legittimo e il falsy lo nascondeva (#251).
+                            ->formatStateUsing(fn ($state): ?float => is_numeric($state) ? (float) $state / 100 : null)
                             ->dehydrateStateUsing(fn ($state): ?int => $state !== null ? (int) round($state * 100) : null)
                             ->suffix('€'),
 
@@ -84,7 +86,7 @@ class ServiceForm
 
                 Section::make('Prezzi e durate per combinazione')
                     ->icon(Heroicon::OutlinedBanknotes)
-                    ->description('Prezzo e durata applicati solo con corrispondenza esatta di taglia e tipo di pelo. In tutti gli altri casi vengono usati prezzo base e durata base.')
+                    ->description('Prezzo e durata applicati solo con corrispondenza esatta di taglia e tipo di manto. In tutti gli altri casi vengono usati prezzo base e durata base.')
                     ->schema([
                         Repeater::make('variations')
                             ->hiddenLabel()
@@ -95,7 +97,7 @@ class ServiceForm
                                     ->required(),
 
                                 Select::make('coat')
-                                    ->label('Tipo di pelo')
+                                    ->label('Tipo di manto')
                                     ->options(Coat::class)
                                     ->required(),
 
@@ -104,7 +106,7 @@ class ServiceForm
                                     ->required()
                                     ->numeric()
                                     ->minValue(0)
-                                    ->formatStateUsing(fn ($state): ?float => $state ? $state / 100 : null)
+                                    ->formatStateUsing(fn ($state): ?float => is_numeric($state) ? (float) $state / 100 : null)
                                     ->dehydrateStateUsing(fn ($state): ?int => $state !== null ? (int) round($state * 100) : null)
                                     ->suffix('€'),
 
@@ -128,7 +130,7 @@ class ServiceForm
                                         ->filter(fn (string $pair): bool => $pair !== '|');
 
                                     if ($pairs->duplicates()->isNotEmpty()) {
-                                        $fail('Alcune combinazioni taglia e tipo di pelo sono duplicate.');
+                                        $fail('Alcune combinazioni taglia e tipo di manto sono duplicate.');
                                     }
                                 },
                             ])

@@ -75,7 +75,7 @@ class ServiceInfolist
                                     ->formatStateUsing(fn ($state): string => Size::from($state)->getLabel()),
 
                                 TextEntry::make('coat')
-                                    ->label('Tipo di pelo')
+                                    ->label('Tipo di manto')
                                     ->formatStateUsing(fn ($state): string => Coat::from($state)->getLabel()),
 
                                 TextEntry::make('price')

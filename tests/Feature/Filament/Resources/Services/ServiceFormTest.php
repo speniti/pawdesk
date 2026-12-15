@@ -62,3 +62,24 @@ test('validates duration_minutes cannot exceed 480 minutes', function () {
         ->call('create')
         ->assertHasFormErrors(['duration_minutes' => 'max']);
 });
+
+test('a zero base price stays visible when editing the service', function () {
+    $service = Service::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'base_price' => 0,
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // Confronto STRICT: assertEquals loose considererebbe null == 0.0 veri e
+    // il bug del falsy passerebbe inosservato.
+    $page = Livewire::test(App\Filament\Resources\Services\Pages\EditService::class, ['record' => $service->id]);
+
+    assert($page->instance() instanceof App\Filament\Resources\Services\Pages\EditService);
+
+    $state = $page->instance()->getSchema('form')
+        ?->getFlatComponents(withActions: false, withHidden: true)['base_price']
+        ?->getState();
+
+    expect($state)->toBe(0.0);
+});
