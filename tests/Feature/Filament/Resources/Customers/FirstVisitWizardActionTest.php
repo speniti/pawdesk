@@ -430,9 +430,46 @@ test('the customers create page stays anagraphic-only while the wizard lives on 
     ($this->boot)();
 
     // Ruling 2 on #240: the list surface creates customers with the plain
-    // form — no pet or booking step may leak back into it.
-    $createHtml = Livewire::test(CreateCustomer::class)->html();
+    // form. Three pins: no wizard step in the rendered chrome, no pet or
+    // booking field in the form schema, and — the write contract — a save
+    // from this page never produces a pet or an appointment, no matter
+    // what stray state a crafted request stuffs into it.
+    $component = Livewire::test(CreateCustomer::class);
+    $createHtml = $component->html();
 
     expect(Str::contains($createHtml, 'Prenotazione'))->toBeFalse()
         ->and(Str::contains($createHtml, 'Animale'))->toBeFalse();
+
+    $wizardKeys = [
+        'name', 'species', 'breed', 'sex', 'date_of_birth', 'size', 'coat',
+        'behavioral_notes', 'health_notes', 'start_time', 'end_time',
+        'services', 'user_id', 'internal_notes',
+    ];
+
+    $page = $component->instance();
+    assert($page instanceof CreateCustomer);
+
+    $formKeys = array_keys($page->form->getFlatComponents(withHidden: true));
+
+    expect(array_intersect($wizardKeys, $formKeys))->toBe([]);
+
+    $component
+        ->fillForm([
+            'first_name' => 'Fabrizio',
+            'last_name' => 'Costa',
+            'phone' => '+39 333 121 5566',
+        ])
+        // A forged non-array address hits the page's crafted-request guard:
+        // the save must go through without the address, like on the wizard.
+        ->set('data.address', 'Via Forgiata 2')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $customer = Customer::query()->where('last_name', 'Costa')->first();
+
+    expect($customer)
+        ->not->toBeNull()
+        ->address->toBeNull()
+        ->and(Pet::query()->count())->toBe(0)
+        ->and(Appointment::query()->count())->toBe(0);
 });
