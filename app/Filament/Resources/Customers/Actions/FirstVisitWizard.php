@@ -15,6 +15,7 @@ use App\Services\AppointmentBookingService;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Wizard\Step;
@@ -44,17 +45,22 @@ use Peniti\FilamentMapbox\Geocoder\AddressInfo;
  * first-class outcome. The vendor wizard marks skippable steps server-side
  * only — a skippable wizard is visually indistinguishable from a mandatory
  * one — so the optionality is carried by the visible signals instead: the
- * step descriptions below, the conditional required rules (an empty pet
- * step passes validation) and the outcome-specific success notification.
- * All three were the missing affordance the product owner flagged on the
- * first implementation ("non c'è più la possibilità di creare solo un
- * cliente").
+ * in-step notices at the top of the optional steps' bodies, the conditional
+ * required rules (an empty pet step passes validation) and the
+ * outcome-specific success notification. All three were the missing
+ * affordance the product owner flagged on the first implementation ("non
+ * c'è più la possibilità di creare solo un cliente").
  *
- * Header note (ui-designer consultation on the same day): no modal
- * description — the step descriptions already carry the optionality where
- * the decision happens, and a generic one would wrongly include the
- * mandatory customer step. The step descriptions are single-line by
- * design (each stays under the 240px text column of the navigator).
+ * Navigator note (ui-designer consultations, 14-15/12/2026): the step
+ * headers carry icon + label only, no descriptions — with descriptions the
+ * navigator overflows the 576px slide-over (three text columns at 240px
+ * cap ≈ 1032px) and renders the horizontal scrollbar the product owner
+ * rejected, and the mandatory customer step would make the cards
+ * non-uniform (it cannot carry a "facoltativo" description). The notices
+ * inside the optional steps' bodies put the signal where the compile-or-
+ * skip decision happens; before entering, the toolbar tooltip covers the
+ * preview. The modal carries no description either (it would wrongly
+ * include the mandatory customer step).
  *
  * Gate note: authorize('create', Customer::class) pins the customer as the
  * root capability of the flow (the pet and the appointment are created as
@@ -139,20 +145,36 @@ class FirstVisitWizard extends Action
 
                     Step::make('Animale')
                         ->icon(Heroicon::OutlinedHeart)
-                        // Single-line descriptions: the navigator's text
-                        // column is 240px wide, and the affordance reads
-                        // best when it does not wrap (ui-designer
-                        // consultation, 14/12/2026).
-                        ->description('Facoltativo — anche più tardi.')
                         ->schema([
+                            // The optional-step notice lives at the top of
+                            // the step body, not in the navigator: three
+                            // description columns overflow the slide-over
+                            // (scrollbar) and the mandatory customer step
+                            // cannot carry one, breaking the uniformity
+                            // (ui-designer consultation, 15/12/2026). Here
+                            // the signal sits where the compile-or-skip
+                            // decision happens. TextEntry with a fixed
+                            // state is the v5 idiom for display-only text
+                            // inside a form (Placeholder is deprecated).
+                            TextEntry::make('pet_optional_notice')
+                                ->state('Facoltativo — puoi registrare solo l\'anagrafica.')
+                                ->hiddenLabel()
+                                ->color('gray')
+                                ->columnSpanFull(),
+
                             ...array_values($pet),
                             PetForm::coatComponent(),
                         ]),
 
                     Step::make('Prenotazione')
                         ->icon(Heroicon::OutlinedCalendarDays)
-                        ->description('Facoltativa — anche solo anagrafica.')
                         ->schema([
+                            TextEntry::make('booking_optional_notice')
+                                ->state('Facoltativa — puoi registrare solo anagrafica e animale.')
+                                ->hiddenLabel()
+                                ->color('gray')
+                                ->columnSpanFull(),
+
                             ...array_values($booking),
                         ]),
                 ];

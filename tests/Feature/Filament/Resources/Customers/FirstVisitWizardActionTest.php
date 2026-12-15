@@ -16,6 +16,7 @@ use App\Models\Service;
 use App\Models\Tenant;
 use App\Models\User;
 use Filament\Forms\Components\Select;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Wizard\Step;
 use Filament\Support\Enums\Width;
 use Illuminate\Support\Str;
@@ -245,11 +246,14 @@ test('the optional steps announce themselves as optional', function () {
     ($this->boot)();
 
     // The vendor wizard marks skippable steps server-side only (no visual
-    // marker on the next button): the description is the visible contract
-    // that the "solo anagrafica" outcome exists. This is the affordance the
-    // product owner missed in the full-page implementation (rework ruling
-    // on #240, 14/12/2026). Single-line copy per the ui-designer
-    // consultation (the navigator text column is 240px wide).
+    // marker on the next button): the optionality is carried by the
+    // in-step notices at the top of the optional steps' bodies — the
+    // navigator stays uniform (icon + label, no descriptions: three
+    // description columns overflow the slide-over and the mandatory
+    // customer step cannot carry one). This is the affordance the product
+    // owner missed in the full-page implementation (rework ruling on #240,
+    // 14/12/2026; navigator cleanup per ui-designer consultation
+    // 15/12/2026).
     $component = ($this->mountWizard)();
 
     /** @var Filament\Actions\Contracts\HasActions&Component $mountedWidget */
@@ -259,7 +263,9 @@ test('the optional steps announce themselves as optional', function () {
     /** @var Filament\Schemas\Schema $mountedSchema */
     $mountedSchema = $mountedWidget->{$schemaName};
 
-    $steps = collect($mountedSchema->getFlatComponents(withHidden: true))
+    $flatComponents = $mountedSchema->getFlatComponents(withHidden: true);
+
+    $steps = collect($flatComponents)
         ->filter(fn ($component): bool => $component instanceof Step)
         ->values();
 
@@ -267,9 +273,20 @@ test('the optional steps announce themselves as optional', function () {
         ->and($steps[0]->getLabel())->toBe('Cliente')
         ->and($steps[0]->getDescription())->toBeNull()
         ->and($steps[1]->getLabel())->toBe('Animale')
-        ->and($steps[1]->getDescription())->toBe('Facoltativo — anche più tardi.')
+        ->and($steps[1]->getDescription())->toBeNull()
         ->and($steps[2]->getLabel())->toBe('Prenotazione')
-        ->and($steps[2]->getDescription())->toBe('Facoltativa — anche solo anagrafica.');
+        ->and($steps[2]->getDescription())->toBeNull();
+
+    // Sorted: the flat traversal order is an implementation detail of the
+    // schema; the contract is which entries exist, not where they land.
+    $notices = collect($flatComponents)
+        ->filter(fn ($component): bool => $component instanceof TextEntry)
+        ->keys()
+        ->sort()
+        ->values()
+        ->all();
+
+    expect($notices)->toBe(['booking_optional_notice', 'pet_optional_notice', 'price_summary']);
 });
 
 test('the wizard action requires the customer create permission', function () {
