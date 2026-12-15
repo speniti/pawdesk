@@ -272,7 +272,7 @@ test('the optional steps announce themselves as optional', function () {
     expect($steps)->toHaveCount(3)
         ->and($steps[0]->getLabel())->toBe('Cliente')
         ->and($steps[0]->getDescription())->toBeNull()
-        ->and($steps[1]->getLabel())->toBe('Animale')
+        ->and($steps[1]->getLabel())->toBe('Pet')
         ->and($steps[1]->getDescription())->toBeNull()
         ->and($steps[2]->getLabel())->toBe('Prenotazione')
         ->and($steps[2]->getDescription())->toBeNull();
@@ -459,7 +459,7 @@ test('the customers create page stays anagraphic-only while the wizard lives on 
     $createHtml = $component->html();
 
     expect(Str::contains($createHtml, 'Prenotazione'))->toBeFalse()
-        ->and(Str::contains($createHtml, 'Animale'))->toBeFalse();
+        ->and(Str::contains($createHtml, 'Pet'))->toBeFalse();
 
     $wizardKeys = [
         'name', 'species', 'breed', 'sex', 'date_of_birth', 'size', 'coat',

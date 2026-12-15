@@ -143,7 +143,7 @@ class FirstVisitWizard extends Action
                             $customer['notes'],
                         ]),
 
-                    Step::make('Animale')
+                    Step::make('Pet')
                         ->icon(Heroicon::OutlinedHeart)
                         ->schema([
                             // The optional-step notice lives at the top of
