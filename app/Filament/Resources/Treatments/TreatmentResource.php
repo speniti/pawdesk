@@ -80,7 +80,7 @@ class TreatmentResource extends Resource
         $date = $record->appointment?->start_time?->translatedFormat('d M Y');
 
         if ($petName === null || $date === null) {
-            return __('Trattamento');
+            return static::getModelLabel();
         }
 
         return "{$petName} · {$date}";

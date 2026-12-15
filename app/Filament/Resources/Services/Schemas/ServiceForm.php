@@ -49,7 +49,11 @@ class ServiceForm
                             ->label('Tipo di manto')
                             ->options(Coat::class)
                             ->nullable()
-                            ->helperText('Entra nell\'abbinamento delle variazioni: senza corrispondenza esatta di taglia e manto valgono prezzo e durata base.'),
+                            // Il campo filtra la VISIBILITÀ nel booking
+                            // (AppointmentForm::scopedServices): non entra nel
+                            // matching prezzi/durate, che abbina il manto del
+                            // pet alle variazioni (AppointmentPriceCalculator).
+                            ->helperText('Se impostato, il servizio viene proposto nel booking solo per gli animali con questo manto; se vuoto, è proposto a tutti.'),
 
                         TextInput::make('duration_minutes')
                             ->label('Durata base (minuti)')

@@ -242,6 +242,9 @@ test('the treatment pages title the record with pet and appointment date', funct
     $editPage = Livewire::test(EditTreatment::class, ['record' => $treatment->id]);
     assert($editPage->instance() instanceof EditTreatment);
 
+    // Data pinnata a mano, non costruita con translatedFormat: il letterale
+    // è valido solo perché phpunit.xml fissa APP_LOCALE=it — cambiarlo deve
+    // far fallire questo test, è la copy utente italiana contrattualizzata.
     $expected = "{$treatment->pet->name} · 15 mar 2026";
 
     expect($viewPage->instance()->getTitle())->toBe($expected)

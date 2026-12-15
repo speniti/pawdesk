@@ -146,7 +146,17 @@ test('the edit modal does not warn about the account-wide role for a mono-tenant
 
     $page->mountTableAction('edit', $monoUser);
 
+    expect($page->instance()->getMountedAction()?->getModalDescription())->toBeNull();
+});
+
+test('creating a user announces the magic link and no role warning', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $page = Livewire::test(ManageUsers::class);
+
+    $page->mountAction('create');
+
     $description = (string) $page->instance()->getMountedAction()?->getModalDescription();
 
-    expect($description)->not->toContain("proprietà dell'account");
+    expect($description)->toBe("Verrà inviato un link di accesso all'indirizzo email dell'utente.");
 });
