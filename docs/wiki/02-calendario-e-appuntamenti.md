@@ -1,6 +1,6 @@
 # Calendario e appuntamenti
 
-La dashboard di PawDesk è il calendario del salone (menu **Calendario**): qui si spostano e chiudono gli appuntamenti e si pianifica la giornata. Non esiste una pagina separata "Appuntamenti". Le prenotazioni si possono però fare anche dal contesto cliente e dal contesto animale: il form è sempre lo stesso.
+La dashboard di PawDesk è il calendario del salone (menu **Calendario**): qui si spostano e chiudono gli appuntamenti e si pianifica la giornata. Non esiste una pagina separata "Appuntamenti". Le prenotazioni si possono però fare anche dal contesto cliente, dal contesto animale e dal wizard "Nuovo cliente": il form è sempre lo stesso.
 
 ## La vista
 
@@ -21,11 +21,12 @@ La dashboard di PawDesk è il calendario del salone (menu **Calendario**): qui s
 
 ## Creare un appuntamento
 
-Tre punti di partenza, a seconda di dove ti trovi:
+Tre punti di partenza per prenotare, più il wizard per un cliente nuovo:
 
-- **Dal calendario** — clicca su uno slot libero, oppure usa il bottone **Nuovo appuntamento**: **Inizio** e **Fine** arrivano già impostati sullo slot;
+- **Dal calendario** — clicca su uno slot libero: **Inizio** e **Fine** arrivano già impostati sullo slot;
 - **Dalla scheda del cliente** — bottone **Prenota**: il cliente è già selezionato, scegli solo l'animale;
-- **Dalla scheda dell'animale** — bottone **Prenota**: cliente e animale sono già selezionati e bloccati, e l'elenco dei servizi è già filtrato per il suo tipo di pelo.
+- **Dalla scheda dell'animale** — bottone **Prenota**: cliente e animale sono già selezionati e bloccati, e l'elenco dei servizi è già filtrato per il suo tipo di pelo;
+- **Dal wizard "Nuovo cliente"** — per un cliente alla prima visita: il bottone **Nuovo cliente** sta in cima al calendario e apre una finestra laterale dove registri cliente, animale e prenotazione insieme; ogni step dopo il primo è facoltativo, e se prenoti l'appuntamento compare subito sulla griglia.
 
 Dal pannello in poi il form è identico:
 
@@ -39,7 +40,7 @@ Dal pannello in poi il form è identico:
    - **Note interne** — fino a 1000 caratteri, visibili solo allo staff.
 
    L'appuntamento nasce nello stato **Richiesto**: lo stato non si sceglie in creazione, cambia poi dal calendario.
-4. Premi **Crea** (dal calendario) oppure **Prenota** (dalle schede cliente e animale).
+4. Premi **Crea** (dal calendario), **Prenota** (dalle schede cliente e animale) oppure **Registra** (nel wizard "Nuovo cliente").
 
 ## Visualizzare e modificare
 

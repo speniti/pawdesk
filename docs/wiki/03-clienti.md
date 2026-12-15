@@ -4,14 +4,17 @@ Anagrafica dei clienti del salone: recapiti, note, consensi privacy, animali e t
 
 ## Creare un cliente
 
-1. Da **Clienti** premi **Nuovo cliente**.
-2. Sezione **Dati anagrafici**: **Nome** e **Cognome** (obbligatori).
-3. Sezione **Recapiti**:
-   - **Email** — obbligatoria; non può essere già usata da un altro cliente del salone;
-   - **Telefono** — obbligatorio, in formato internazionale E.164 con prefisso paese, es. `+393331234567`;
-   - **Indirizzo** — cerca e seleziona dalla mappa.
-4. Sezione **Note** (facoltative): annotazioni sul cliente.
-5. Premi **Crea**.
+Da **Clienti** premi **Nuovo cliente**: il form registra i dati anagrafici.
+
+- **Nome** e **Cognome** obbligatori;
+- **Email** facoltativa — se compilata, non può essere già usata da un altro cliente del salone;
+- **Telefono** obbligatorio, con prefisso paese selezionabile (formato E.164, es. `+393331234567`);
+- **Indirizzo** cerca e seleziona dalla mappa;
+- **Note** facoltative.
+
+Premi **Crea** per salvare: animale e appuntamenti si aggiungono in seguito dalle rispettive schede.
+
+Per un cliente alla **prima visita**, il bottone **Nuovo cliente** in cima al [calendario](./02-calendario-e-appuntamenti.md) apre un wizard in una finestra laterale che registra cliente, animale e primo appuntamento insieme — ogni step dopo il primo è facoltativo (fermarsi all'anagrafica è un esito previsto).
 
 ## La tabella
 

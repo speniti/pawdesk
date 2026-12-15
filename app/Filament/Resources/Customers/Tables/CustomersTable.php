@@ -75,6 +75,8 @@ class CustomersTable
             ->emptyStateHeading('Nessun cliente trovato')
             ->emptyStateDescription('Prova a rimuovere i filtri oppure creane uno nuovo.')
             ->emptyStateIcon(CustomerResource::getNavigationIcon())
+            // Same container as the list header (ruling 2 on #240): the
+            // customers page records anagraphic data only.
             ->emptyStateActions([CreateAction::make()->label('Nuovo cliente')]);
     }
 }

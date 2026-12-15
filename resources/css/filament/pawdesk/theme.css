@@ -40,3 +40,47 @@
         aspect-ratio: 21 / 9;
     }
 }
+
+/* "Nuovo cliente" sul calendario (#240): è l'unica azione di creazione
+   della dashboard toolbar e l'unico "Nuovo X" del panel reso come bottone
+   outline FullCalendar — gli altri sono header action primari. Il fill
+   primary lo allinea alla grammatica del panel e lo rende trovabile in
+   visione periferica durante la telefonata (consulenza ui/ux 15/12/2026).
+   Il selettore dipende dalla convenzione FullCalendar che nomina i custom
+   buttons dopo l'azione — lo stesso 'newCustomer' che il wizard protegge
+   con la sua InvalidArgumentException. Regole dirette (non solo variabili)
+   per battere le utility dark del plugin (.fc-button-primary usa
+   dark:text-gray-200 dark:hover:bg-white/5); unlayered vince a pari
+   specificità, stesso meccanismo del chart qui sopra. */
+.fc .fc-newCustomer-button {
+    --fc-button-bg-color: var(--primary-600);
+    --fc-button-border-color: var(--primary-600);
+    --fc-button-text-color: var(--color-white);
+    --fc-button-hover-bg-color: var(--primary-500);
+    --fc-button-hover-border-color: var(--primary-500);
+
+    background-color: var(--primary-600);
+    color: var(--color-white);
+}
+
+.fc .fc-newCustomer-button:hover,
+.fc .fc-newCustomer-button:focus {
+    background-color: var(--primary-500);
+    color: var(--color-white);
+}
+
+.dark .fc .fc-newCustomer-button {
+    --fc-button-bg-color: var(--primary-500);
+    --fc-button-border-color: var(--primary-500);
+    --fc-button-hover-bg-color: var(--primary-400);
+    --fc-button-hover-border-color: var(--primary-400);
+
+    background-color: var(--primary-500);
+    color: var(--color-white);
+}
+
+.dark .fc .fc-newCustomer-button:hover,
+.dark .fc .fc-newCustomer-button:focus {
+    background-color: var(--primary-400);
+    color: var(--color-white);
+}

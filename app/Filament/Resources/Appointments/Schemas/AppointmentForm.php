@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Appointments\Schemas;
 
 use App\Enums\AppointmentStatus;
 use App\Enums\Coat;
+use App\Enums\Size;
 use App\Filament\Resources\Customers\Schemas\CustomerForm;
 use App\Filament\Resources\Pets\Schemas\PetForm;
 use App\Models\Appointment;
@@ -23,6 +24,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -35,10 +37,98 @@ use Illuminate\Support\Collection;
 
 class AppointmentForm
 {
+    /**
+     * The booking fields shared by the appointment surfaces: the calendar
+     * create/edit form composes them into its sections, and the first-visit
+     * wizard (#240) puts them on its booking step — where the pet does not
+     * exist yet and is described by the wizard's own size and coat state.
+     * Every component resolves the pet through resolvePet(), so the coat
+     * filtering, the price summary and the duration math are accurate on
+     * both surfaces from a single definition.
+     *
+     * @return array<string, Component>
+     */
+    public static function bookingComponents(): array
+    {
+        /** @var Tenant $tenant */
+        $tenant = Filament::getTenant();
+
+        return [
+            'start_time' => DateTimePicker::make('start_time')
+                ->label('Inizio')
+                ->required()
+                ->seconds(false)
+                ->live(onBlur: true)
+                ->afterStateUpdated(fn (Set $set, Get $get) => self::recalculateEndTime($set, $get))
+                ->partiallyRenderComponentsAfterStateUpdated(['end_time'])
+                ->default(now()),
+
+            'end_time' => DateTimePicker::make('end_time')
+                ->label('Fine')
+                ->seconds(false)
+                ->disabled(fn (Get $get): bool => filled($get('services')))
+                ->required(fn (Get $get): bool => blank($get('services')))
+                // Manual ends stay operator-owned: only a clearly
+                // wrong entry (before the start) is rejected.
+                // afterOrEqual, not after: a zero-minute service
+                // makes the computed end coincide with the start.
+                ->afterOrEqual('start_time')
+                ->saved(),
+
+            'services' => Select::make('services')
+                ->label('Servizi')
+                ->multiple()
+                ->searchable()
+                ->preload()
+                ->live()
+                ->afterStateUpdated(fn (Set $set, Get $get) => self::recalculateEndTime($set, $get))
+                ->partiallyRenderComponentsAfterStateUpdated(['end_time', 'price_summary'])
+                ->options(function (callable $get) use ($tenant): array {
+                    $query = Service::where('tenant_id', $tenant->id)
+                        ->where('status', 'active');
+
+                    $coat = self::petCoat($get('pet_id')) ?? self::coatFromState($get('coat'));
+
+                    if ($coat !== null) {
+                        $query->where(fn ($q) => $q
+                            ->whereNull('coat')
+                            ->orWhere('coat', $coat->value));
+                    }
+
+                    return $query->orderBy('name')->pluck('name', 'id')->all();
+                }),
+
+            'price_summary' => TextEntry::make('price_summary')
+                ->label('Riepilogo Costi')
+                ->state(fn (Get $get): string => self::summarizeServices($get('services') ?? [], self::resolvePet($get)))
+                ->live()
+                ->columnSpanFull(),
+
+            'user_id' => Select::make('user_id')
+                ->label('Toelettatore')
+                ->options(fn () => $tenant->users()->pluck('name', 'users.id'))
+                ->searchable()
+                ->nullable()
+                ->preload(),
+
+            'internal_notes' => Textarea::make('internal_notes')
+                ->label('Note interne')
+                ->maxLength(1000)
+                ->rows(3)
+                ->columnSpanFull(),
+        ];
+    }
+
     public static function configure(Schema $schema): Schema
     {
         /** @var Tenant $tenant */
         $tenant = Filament::getTenant();
+
+        // The booking fields (times, services, summary, groomer, notes) are
+        // the shared definition the first-visit wizard consumes too (#240):
+        // configuring them here keeps the calendar surfaces and the wizard
+        // on one source of truth.
+        $booking = self::bookingComponents();
 
         return $schema
             ->components([
@@ -90,37 +180,14 @@ class AppointmentForm
                                 ->modalWidth(Width::ExtraLarge)
                                 ->authorize('create', Pet::class)),
 
-                        Select::make('user_id')
-                            ->label('Toelettatore')
-                            ->options(fn () => $tenant->users()->pluck('name', 'users.id'))
-                            ->searchable()
-                            ->nullable()
-                            ->preload(),
+                        $booking['user_id'],
                     ]),
 
                 Section::make('Data e Ora')
                     ->icon(Heroicon::OutlinedClock)
                     ->schema([
-                        DateTimePicker::make('start_time')
-                            ->label('Inizio')
-                            ->required()
-                            ->seconds(false)
-                            ->live(onBlur: true)
-                            ->afterStateUpdated(fn (Set $set, Get $get) => self::recalculateEndTime($set, $get))
-                            ->partiallyRenderComponentsAfterStateUpdated(['end_time'])
-                            ->default(now()),
-
-                        DateTimePicker::make('end_time')
-                            ->label('Fine')
-                            ->seconds(false)
-                            ->disabled(fn (Get $get): bool => filled($get('services')))
-                            ->required(fn (Get $get): bool => blank($get('services')))
-                            // Manual ends stay operator-owned: only a clearly
-                            // wrong entry (before the start) is rejected.
-                            // afterOrEqual, not after: a zero-minute service
-                            // makes the computed end coincide with the start.
-                            ->afterOrEqual('start_time')
-                            ->saved(),
+                        $booking['start_time'],
+                        $booking['end_time'],
                     ])
                     ->columns(2),
 
@@ -137,42 +204,26 @@ class AppointmentForm
                             ->required()
                             ->hiddenOn('create'),
 
-                        Select::make('services')
-                            ->label('Servizi')
-                            ->multiple()
-                            ->searchable()
-                            ->preload()
-                            ->live()
-                            ->afterStateUpdated(fn (Set $set, Get $get) => self::recalculateEndTime($set, $get))
-                            ->partiallyRenderComponentsAfterStateUpdated(['end_time', 'price_summary'])
-                            ->options(function (callable $get) use ($tenant): array {
-                                $query = Service::where('tenant_id', $tenant->id)
-                                    ->where('status', 'active');
-
-                                $coat = self::petCoat($get('pet_id'));
-
-                                if ($coat !== null) {
-                                    $query->where(fn ($q) => $q
-                                        ->whereNull('coat')
-                                        ->orWhere('coat', $coat->value));
-                                }
-
-                                return $query->orderBy('name')->pluck('name', 'id')->all();
-                            }),
-
-                        TextEntry::make('price_summary')
-                            ->label('Riepilogo Costi')
-                            ->state(fn (Get $get): string => self::summarizeServices($get('services') ?? [], $get('pet_id')))
-                            ->live()
-                            ->columnSpanFull(),
-
-                        Textarea::make('internal_notes')
-                            ->label('Note interne')
-                            ->maxLength(1000)
-                            ->rows(3)
-                            ->columnSpanFull(),
+                        $booking['services'],
+                        $booking['price_summary'],
+                        $booking['internal_notes'],
                     ]),
             ]);
+    }
+
+    /**
+     * The coat described by the wizard's flat state (#240): on the
+     * appointment form this key is never in the state, so the main
+     * surfaces are unaffected. The state can carry the enum instance
+     * (hydrated field) or its raw string value (client submission).
+     */
+    private static function coatFromState(mixed $coat): ?Coat
+    {
+        if ($coat instanceof Coat) {
+            return $coat;
+        }
+
+        return is_string($coat) ? Coat::tryFrom($coat) : null;
     }
 
     /**
@@ -299,7 +350,7 @@ class AppointmentForm
             return;
         }
 
-        $pet = self::pet($get('pet_id'));
+        $pet = self::resolvePet($get);
         $services = self::scopedServices($serviceIds);
         $totalMinutes = AppointmentPriceCalculator::totalDuration($services, $pet);
 
@@ -322,6 +373,19 @@ class AppointmentForm
         }
 
         $set('services', self::compatibleServiceIds($serviceIds, $coat));
+    }
+
+    /**
+     * The pet the current form state describes: on the appointment form it
+     * is the selected record, on the first-visit wizard it is a virtual pet
+     * built from the size and coat chosen on their own step (#240) — an
+     * unsaved model is enough for the price and duration math, which only
+     * reads those two attributes.
+     */
+    private static function resolvePet(Get $get): ?Pet
+    {
+        return self::pet($get('pet_id'))
+            ?? self::virtualPetFromState($get('size'), $get('coat'));
     }
 
     /**
@@ -392,10 +456,8 @@ class AppointmentForm
     /**
      * @param  array<int, int|string>  $serviceIds
      */
-    private static function summarizeServices(array $serviceIds, $petId): string
+    private static function summarizeServices(array $serviceIds, ?Pet $pet): string
     {
-        $pet = self::pet($petId);
-
         if (empty($serviceIds)) {
             return '—';
         }
@@ -421,5 +483,20 @@ class AppointmentForm
         $lines[] = 'Totale: '.Money::formatCents($totalPrice)." — Durata: {$totalDuration} min";
 
         return implode(' · ', $lines);
+    }
+
+    private static function virtualPetFromState(mixed $size, mixed $coat): ?Pet
+    {
+        $sizeEnum = $size instanceof Size ? $size : (is_string($size) ? Size::tryFrom($size) : null);
+        $coatEnum = self::coatFromState($coat);
+
+        if ($sizeEnum === null && $coatEnum === null) {
+            return null;
+        }
+
+        return new Pet([
+            'size' => $sizeEnum,
+            'coat' => $coatEnum,
+        ]);
     }
 }

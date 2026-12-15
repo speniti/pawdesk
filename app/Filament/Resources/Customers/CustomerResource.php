@@ -45,6 +45,9 @@ class CustomerResource extends Resource
 
     public static function getPages(): array
     {
+        // The customers page records anagraphic data only (ruling 2 on
+        // #240, 14/12/2026): the first-visit wizard lives on the calendar
+        // toolbar (FirstVisitWizard), not on this resource's surfaces.
         return [
             'index' => ListCustomers::route('/'),
             'create' => CreateCustomer::route('/create'),

@@ -6,6 +6,8 @@ namespace App\Filament\Widgets;
 
 use App\Enums\AppointmentStatus;
 use App\Filament\Resources\Appointments\AppointmentResource;
+use App\Filament\Resources\Customers\Actions\FirstVisitWizard;
+use App\Filament\Resources\Customers\CustomerResource;
 use App\Models\Appointment;
 use App\Models\Pet;
 use App\Models\Tenant;
@@ -36,7 +38,7 @@ class AppointmentCalendar extends Calendar
         'headerToolbar' => [
             'left' => 'timeGridDay,timeGridWeek,dayGridMonth',
             'center' => 'title',
-            'right' => 'prev,next today,refresh,createAppointment',
+            'right' => 'prev,next today,refresh,newCustomer',
         ],
         'initialView' => 'timeGridWeek',
     ];
@@ -201,10 +203,10 @@ class AppointmentCalendar extends Calendar
     protected function customCalendarActions(): array
     {
         // The plugin renders a FullCalendar custom button for every action
-        // in this list without evaluating visible() (vendor Calendar::
-        // customButtons()), so the authorization filter happens here:
-        // operators who cannot create appointments get no toolbar button
-        // and no mountable action at all.
+        // in this list without evaluating visible() or authorize() (vendor
+        // Calendar::customButtons()), so the authorization filter happens
+        // here: operators who cannot create get no toolbar button and no
+        // mountable action at all.
         $actions = [
             Action::make('refresh')
                 ->label('Aggiorna')
@@ -212,25 +214,16 @@ class AppointmentCalendar extends Calendar
                 ->action(fn () => $this->refreshEvents()),
         ];
 
-        if (AppointmentResource::canCreate()) {
-            $actions[] = Action::make('createAppointment')
-                ->label('Nuovo appuntamento')
-                ->tooltip('Prenota un appuntamento a partire dallo slot corrente')
-                // Same create action the slot gesture mounts: the arguments
-                // only prefill the form. The framework executes modal-less
-                // actions immediately, so the click runs this closure and
-                // opens the create slide-over right after it.
-                ->action(function (): void {
-                    // The action resolver resolves a stack entry only among
-                    // the parent's modal actions (vendor InteractsWithActions::
-                    // resolveAction): mounting the root-level create action
-                    // from inside a mounted wrapper would silently resolve to
-                    // nothing, so this wrapper pops itself off the stack and
-                    // create mounts at the root.
-                    $this->unmountAction(cancelParentActions: false);
-
-                    $this->mountAction('create', $this->getSlotAlignedCreateArguments());
-                });
+        // The first-visit wizard took the place of "Nuovo appuntamento" in
+        // the toolbar (rework ruling on #240, 14/12/2026, superseding the
+        // M1.3 ruling): the task a new client actually starts on the phone
+        // gets the first-class entry point, while booking for an existing
+        // client stays on the slot gesture — which is also the better tool
+        // for it, since the operator picks the exact slot they see. The
+        // gate is the customer policy: the wizard's root capability is
+        // creating the customer.
+        if (CustomerResource::canCreate()) {
+            $actions[] = FirstVisitWizard::make();
         }
 
         return $actions;
@@ -238,17 +231,17 @@ class AppointmentCalendar extends Calendar
 
     /**
      * The vendor mount() is final and runs this hook to finalize the
-     * calendar options. The create appointment token must be stripped for
-     * operators who cannot create: FullCalendar renders any toolbar token
-     * without a matching custom button as an empty inert button shell, and
-     * this class filters the action (and its button) out of
-     * customCalendarActions() rather than hiding it with visible().
+     * calendar options. The new customer token must be stripped for
+     * operators who cannot create customers: FullCalendar renders any
+     * toolbar token without a matching custom button as an empty inert
+     * button shell, and this class filters the action (and its button) out
+     * of customCalendarActions() rather than hiding it with visible().
      */
     protected function parseOptions(array $options): array
     {
-        if (! AppointmentResource::canCreate()) {
+        if (! CustomerResource::canCreate()) {
             $toolbar = $options['headerToolbar'];
-            $toolbar['right'] = str_replace(',createAppointment', '', $toolbar['right']);
+            $toolbar['right'] = str_replace(',newCustomer', '', $toolbar['right']);
             $options['headerToolbar'] = $toolbar;
         }
 
@@ -305,36 +298,6 @@ class AppointmentCalendar extends Calendar
             ->send();
 
         throw new Halt;
-    }
-
-    /**
-     * The slot currently on the operator's screen: start at the beginning of
-     * the slot containing "now", end one slot later. Slot lengths over a day
-     * floor to midnight.
-     *
-     * @return array{start: string, end: string}
-     */
-    private function getSlotAlignedCreateArguments(): array
-    {
-        $now = Carbon::now(config('app.timezone'));
-
-        $slotMinutes = $this->getSlotDurationMinutes();
-
-        $minutesSinceMidnight = ($now->hour * 60) + $now->minute;
-        $slotStart = intdiv($minutesSinceMidnight, $slotMinutes) * $slotMinutes;
-
-        // Wall-clock materialization: addMinutes() would add real time and,
-        // on a DST transition day, land the prefill one hour off the grid
-        // slot. On the repeated hour of a fall-back night, setTime resolves
-        // to the first occurrence.
-        $start = $now->copy()->startOfDay()->setTime(intdiv($slotStart, 60), $slotStart % 60);
-
-        return [
-            // Minute precision: the same format the picker hydrates state to,
-            // so the form shows exactly the times computed here.
-            'start' => $start->format('Y-m-d H:i'),
-            'end' => $start->copy()->addMinutes($slotMinutes)->format('Y-m-d H:i'),
-        ];
     }
 
     private function getSlotDurationMinutes(): int

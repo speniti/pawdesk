@@ -19,8 +19,8 @@ use RuntimeException;
 /**
  * The booking logic every appointment-creating surface shares: the
  * calendar widget (#232), the "Prenota" actions in the customer context,
- * and the first-visit wizard that will reuse it in its afterCreate hook.
- * One transaction keeps the create, the services pivot and the treatment
+ * and the first-visit wizard action on the calendar toolbar (#240). One
+ * transaction keeps the create, the services pivot and the treatment
  * totals atomic (#80).
  */
 class AppointmentBookingService

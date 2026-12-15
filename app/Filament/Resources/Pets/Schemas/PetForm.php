@@ -10,6 +10,7 @@ use App\Enums\Size;
 use App\Enums\Species;
 use App\Models\Customer;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -100,7 +101,7 @@ class PetForm
      * inline creation offered while booking an appointment, so the two
      * surfaces can never drift apart.
      *
-     * @return array<string, Select|TextInput>
+     * @return array<string, Field>
      */
     public static function essentialComponents(): array
     {

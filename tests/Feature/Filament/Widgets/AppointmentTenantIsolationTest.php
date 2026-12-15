@@ -117,15 +117,17 @@ test('appointment form lookups fail closed without a tenant', function () {
 test('price summary ignores foreign services without the panel tenancy scope', function () {
     bootPanelWithoutImplicitTenancyScope($this->admin, $this->tenant);
 
+    // The summary now resolves the pet before the math (#240): the same
+    // guarantee moves to the new ?Pet signature.
     $summarize = Closure::bind(
-        fn ($serviceIds, $petId) => AppointmentForm::summarizeServices($serviceIds, $petId),
+        fn ($serviceIds, ?Pet $pet) => AppointmentForm::summarizeServices($serviceIds, $pet),
         null,
         AppointmentForm::class,
     );
 
     expect($summarize([$this->foreignService->id], null))->toBe('—')
-        ->and($summarize([$this->ownService->id], $this->pet->id))->toContain('ServizioNostro')
-        ->and($summarize([$this->ownService->id], $this->pet->id))->toContain('Totale');
+        ->and($summarize([$this->ownService->id], $this->pet))->toContain('ServizioNostro')
+        ->and($summarize([$this->ownService->id], $this->pet))->toContain('Totale');
 });
 
 test('service pruning keeps only compatible own-tenant services without the panel tenancy scope', function () {

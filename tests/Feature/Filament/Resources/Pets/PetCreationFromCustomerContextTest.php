@@ -15,7 +15,6 @@ use App\Models\Customer;
 use App\Models\Pet;
 use App\Models\Tenant;
 use App\Models\User;
-use Closure;
 use Filament\Actions\CreateAction;
 use Filament\Actions\Testing\TestAction;
 use Livewire\Livewire;
@@ -136,6 +135,9 @@ test('the create pet page redirects to the owner after creation', function () {
 test('the customers and pets lists offer the create action in the empty state', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
+    // Both lists keep their plain create action in the empty state (ruling
+    // 2 on #240: the customers page records anagraphic data only; the
+    // first-visit wizard lives on the calendar toolbar).
     foreach ([Livewire::test(ListCustomers::class), Livewire::test(ListPets::class)] as $livewire) {
         $emptyStateActionNames = collect($livewire->instance()->getTable()->getEmptyStateActions())
             ->map(fn ($action) => $action->getName());
