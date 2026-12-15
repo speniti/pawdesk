@@ -18,13 +18,19 @@ use Illuminate\Support\Facades\DB;
  * in between. The caller decides how to communicate the refusal — a danger
  * notification on the record action, reportBulkProcessingFailure() on the
  * bulk — because those flows report failure differently.
+ *
+ * The history check bypasses global scopes (tenancy included): the panel
+ * scopes tenant-owned models at boot, but the integrity decision must not
+ * depend on context — every pivot row referencing the service blocks the
+ * delete, whatever wrote it. The service re-fetch keeps the scopes instead,
+ * so in the panel a foreign row stays invisible rather than touchable.
  */
 final class ServiceDeletionGuard
 {
     public static function blockedMessage(int $appointmentCount): string
     {
         return trans_choice(
-            'Ha 1 appuntamento nello storico: eliminarlo cancellerebbe i prezzi e le durate registrati. Archivialo per toglierlo dalla prenotazione.|Ha :count appuntamenti nello storico: eliminarlo cancellerebbe i prezzi e le durate registrati. Archivialo per toglierlo dalla prenotazione.',
+            'Ha :count appuntamento nello storico: eliminarlo cancellerebbe i prezzi e le durate registrati. Archivialo per toglierlo dalla prenotazione.|Ha :count appuntamenti nello storico: eliminarlo cancellerebbe i prezzi e le durate registrati. Archivialo per toglierlo dalla prenotazione.',
             $appointmentCount,
         );
     }
@@ -48,7 +54,7 @@ final class ServiceDeletionGuard
                 return false;
             }
 
-            $appointmentCount = $service->appointments()->count();
+            $appointmentCount = self::appointmentCount($service);
 
             if ($appointmentCount > 0) {
                 if ($onBlocked !== null) {
@@ -64,6 +70,15 @@ final class ServiceDeletionGuard
 
     public static function hasAppointmentHistory(Service $service): bool
     {
-        return $service->appointments()->exists();
+        return self::appointmentCount($service) > 0;
+    }
+
+    /**
+     * The complete number of appointments referencing the service, global
+     * scopes off — see the class docblock.
+     */
+    private static function appointmentCount(Service $service): int
+    {
+        return $service->appointments()->withoutGlobalScopes()->count();
     }
 }

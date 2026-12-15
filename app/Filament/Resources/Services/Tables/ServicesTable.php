@@ -114,9 +114,14 @@ class ServicesTable
                             );
                         })
                         ->using(function (DeleteBulkAction $action, EloquentCollection|Collection|LazyCollection $records): void {
-                            $records->each(function (Service $record) use ($action): void {
+                            // Only the first exception reaches the error log,
+                            // like the vendor default: a systematic failure
+                            // on a large selection must not flood the tracker.
+                            $isFirstException = true;
+
+                            $records->each(function (Service $record) use ($action, &$isFirstException): void {
                                 try {
-                                    ServiceDeletionGuard::delete($record, function () use ($action): void {
+                                    ServiceDeletionGuard::delete($record, function (int $appointmentCount) use ($action): void {
                                         $action->reportBulkProcessingFailure(
                                             'services_with_appointments',
                                             fn (int $count): string => trans_choice(
@@ -128,7 +133,11 @@ class ServicesTable
                                 } catch (Throwable $exception) {
                                     $action->reportBulkProcessingFailure();
 
-                                    report($exception);
+                                    if ($isFirstException) {
+                                        report($exception);
+
+                                        $isFirstException = false;
+                                    }
                                 }
                             });
                         }),
