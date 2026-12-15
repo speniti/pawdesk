@@ -100,13 +100,13 @@ function mfaSessionFor(User $user, Carbon $loginAt): array
  * (migration 0001_01_01_000001) e la revoca di sessioni (#159) opera per SQL
  * diretto — è esattamente ciò che accade in produzione (driver database).
  */
-function createSessionRowFor(User $user, string $sessionId): string
+function createSessionRowFor(User $user, string $sessionId, string $userAgent = 'Pest'): string
 {
     DB::table('sessions')->insert([
         'id' => $sessionId,
         'user_id' => $user->getKey(),
         'ip_address' => '127.0.0.1',
-        'user_agent' => 'Pest',
+        'user_agent' => $userAgent,
         'payload' => base64_encode('test'),
         'last_activity' => now()->timestamp,
     ]);

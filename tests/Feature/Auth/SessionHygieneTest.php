@@ -388,3 +388,25 @@ test('a tripped session_disconnect limiter blocks the kill-switch even with a va
 
     Notification::assertNothingSent();
 });
+
+test('the device rows show the readable label instead of the raw agent', function () {
+    $currentId = session()->getId();
+
+    createSessionRowFor(
+        $this->user,
+        $currentId,
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    );
+
+    $component = Livewire::test(Profile::class)->instance();
+
+    assert($component instanceof Profile);
+
+    $schema = $component->getSchema('content');
+
+    $row = $schema->getComponent('session-'.SessionRevocation::surrogateFor($currentId));
+
+    assert($row instanceof TextEntry);
+
+    expect($row->getState())->toBe('Chrome · macOS');
+});

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use Illuminate\Support\Str;
+
 /**
  * Turns a raw user agent into a "Browser · Platform" label for the session
  * hygiene panel (#251): operators recognize "Chrome · macOS", not
@@ -21,7 +23,12 @@ final class DeviceLabel
         $platform = self::detectPlatform($userAgent);
 
         if ($browser === null && $platform === null) {
-            return $userAgent !== '' ? $userAgent : 'dispositivo sconosciuto';
+            // Troncato come fa currentDevice() da sempre: un agente
+            // riconosciuto è già corto, quello sconosciuto non deve poter
+            // degradare la card sessioni o la mail di revoca (#251).
+            return $userAgent !== ''
+                ? Str::limit($userAgent, 120)
+                : 'dispositivo sconosciuto';
         }
 
         return collect([$browser, $platform])->filter()->implode(' · ');
@@ -30,7 +37,9 @@ final class DeviceLabel
     private static function detectBrowser(string $userAgent): ?string
     {
         return match (true) {
-            str_contains($userAgent, 'Edg/') || str_contains($userAgent, 'Edge/') => 'Edge',
+            // EdgiOS/EdgA prima di Safari/ e Chrome/: gli UA Edge mobile li
+            // contengono tutti e due.
+            str_contains($userAgent, 'Edg/') || str_contains($userAgent, 'EdgiOS/') || str_contains($userAgent, 'EdgA/') => 'Edge',
             str_contains($userAgent, 'Firefox/') || str_contains($userAgent, 'FxiOS/') => 'Firefox',
             str_contains($userAgent, 'OPR/') || str_contains($userAgent, 'Opera') => 'Opera',
             str_contains($userAgent, 'Chrome/') || str_contains($userAgent, 'CriOS/') => 'Chrome',

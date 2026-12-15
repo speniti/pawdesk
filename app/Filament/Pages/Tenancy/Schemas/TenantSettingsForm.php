@@ -33,9 +33,11 @@ class TenantSettingsForm
                             ->maxLength(255),
 
                         // L'URL del salone (/{slug}) non è mai input
-                        // dell'operatore: il campo è disabilitato e i
-                        // disabilitati non deidrano — un payload crafted non
-                        // può spostare il salone di indirizzo (#251).
+                        // dell'operatore: il campo è disabilitato in rendering
+                        // (non deidra) e il guard server-side è in
+                        // EditTenantSettings::mutateFormDataBeforeSave — il
+                        // vendor avverte che un client manipolato può
+                        // bypassare i disabled (#251).
                         TextInput::make('slug')
                             ->label('Identificativo URL')
                             ->disabled()

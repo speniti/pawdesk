@@ -65,10 +65,11 @@ class ServicesTable
                     ->badge()
                     ->color(fn (ServiceStatus $state): string => $state->getColor()),
             ])
-            ->defaultSort('category', 'asc')
-            // Tiebreak deterministico a parità di categoria (#251): il sort
-            // dell'utente, quando c'è, viene applicato dopo ed è primario.
-            ->modifyQueryUsing(fn (Builder $query) => $query->orderBy('name'))
+            // Ordine deterministico (#251): categoria poi nome. La closure
+            // viene valutata DOPO l'eventuale sort scelto dall'utente — che
+            // resta primario — e il vendor aggiunge già id come ultimo
+            // tiebreak (CanSortRecords::hasDefaultKeySort).
+            ->defaultSort(fn (Builder $query): Builder => $query->orderBy('category')->orderBy('name'))
             ->filters([
                 SelectFilter::make('category')
                     ->label('Categoria')

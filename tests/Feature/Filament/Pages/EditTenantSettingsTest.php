@@ -705,3 +705,22 @@ describe('dati del salone', function () {
             ->and($this->tenant->slug)->toBe($originalSlug);
     });
 });
+
+describe('dati del salone', function () {
+    test('a slug mutated directly on the livewire state is ignored', function () {
+        $originalSlug = $this->tenant->slug;
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        // Bypass deliberato del disabled (il vendor avverte che il client
+        // Livewire è manipolabile): il guard server-side deve assorbirlo.
+        $page = Livewire::test(EditTenantSettings::class);
+
+        $page->set('data.slug', 'crafted-via-livewire');
+        $page->call('save');
+
+        $this->tenant->refresh();
+
+        expect($this->tenant->slug)->toBe($originalSlug);
+    });
+});

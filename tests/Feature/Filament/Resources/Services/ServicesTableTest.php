@@ -31,3 +31,40 @@ it('shows only active services by default', function () {
         ->assertCanSeeTableRecords(Service::where('status', ServiceStatus::Active)->get())
         ->assertCountTableRecords(3);
 });
+
+test('services sort by category then name, with the user sort on top', function () {
+    $groomingZeta = Service::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'category' => 'grooming',
+        'name' => 'Zeta',
+    ]);
+    $groomingAlpha = Service::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'category' => 'grooming',
+        'name' => 'Alpha',
+    ]);
+    $bathMela = Service::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'category' => 'bath',
+        'name' => 'Mela',
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $page = Livewire::test(ListServices::class);
+
+    assert($page->instance() instanceof ListServices);
+
+    // Default: categoria è primaria, nome tiebreak.
+    $ordered = $page->instance()->getFilteredSortedTableQuery()->pluck('name')->all();
+
+    expect($ordered)->toBe(['Mela', 'Alpha', 'Zeta']);
+
+    // Il sort scelto dall'utente resta primario (review #251: la versione
+    // modifyQueryUsing lo soffocava ordinando sempre per nome).
+    $page->sortTable('name', 'desc');
+
+    $ordered = $page->instance()->getFilteredSortedTableQuery()->pluck('name')->all();
+
+    expect($ordered)->toBe(['Zeta', 'Mela', 'Alpha']);
+});

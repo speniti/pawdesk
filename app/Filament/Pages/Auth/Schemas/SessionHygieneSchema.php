@@ -47,9 +47,10 @@ final class SessionHygieneSchema
 
     private static function currentDevice(): string
     {
-        $userAgent = (string) request()->userAgent();
-
-        return $userAgent !== '' ? mb_substr($userAgent, 0, 120) : 'dispositivo sconosciuto';
+        // La mail di revoca condivide l'etichetta leggibile del pannello
+        // (#251): il fallback del parser tronca a 120 come il vecchio
+        // mb_substr, quindi il bound resta lo stesso.
+        return DeviceLabel::fromUserAgent((string) request()->userAgent());
     }
 
     /**

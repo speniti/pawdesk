@@ -49,6 +49,13 @@ class EditTenantSettings extends EditTenantProfile
      */
     protected function mutateFormDataBeforeSave(array $data): array
     {
+        // Lo slug è l'indirizzo del salone: mai input dell'operatore. Il
+        // campo è disabled a rendering, ma il vendor (CanBeDisabled) avverte
+        // che un client Livewire manipolato può bypassarlo — il guard
+        // server-side è la prima linea, stessa disciplina di credenziali e
+        // buffer qui sotto (#161/#81).
+        unset($data['slug']);
+
         // Due preservazioni con guard INDIPENDENTI (review laravel-specialist
         // #161 s1): il ripristino credenziali è l'unica cosa che impedisce il
         // wipe delle chiavi al prossimo save e non deve dipendere dalla
