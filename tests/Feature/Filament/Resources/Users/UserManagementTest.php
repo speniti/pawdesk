@@ -119,3 +119,34 @@ test('the authenticated user is not listed in the table', function () {
         ->assertCanSeeTableRecords([$otherUser])
         ->assertCanNotSeeTableRecords([$this->admin]);
 });
+
+test('the edit modal warns that the role applies account-wide for shared users', function () {
+    $secondTenant = Tenant::factory()->create();
+
+    $sharedUser = User::factory()->forTenant($this->tenant)->forTenant($secondTenant)->create();
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $page = Livewire::test(ManageUsers::class);
+
+    $page->mountTableAction('edit', $sharedUser);
+
+    $warning = (string) $page->instance()->getMountedAction()?->getModalDescription();
+
+    expect($warning)->toContain("proprietà dell'account")
+        ->and($warning)->toContain('tutti i saloni');
+});
+
+test('the edit modal does not warn about the account-wide role for a mono-tenant user', function () {
+    $monoUser = User::factory()->forTenant($this->tenant)->create();
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $page = Livewire::test(ManageUsers::class);
+
+    $page->mountTableAction('edit', $monoUser);
+
+    $description = (string) $page->instance()->getMountedAction()?->getModalDescription();
+
+    expect($description)->not->toContain("proprietà dell'account");
+});

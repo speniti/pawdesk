@@ -44,7 +44,8 @@ class TreatmentForm
                             ->label('Visibile al cliente')
                             ->boolean()
                             ->grouped()
-                            ->default(true),
+                            ->default(true)
+                            ->helperText('Per ora è solo organizzativo: non esiste ancora un\'area cliente che lo usi.'),
                     ])
                     ->columns(3),
 

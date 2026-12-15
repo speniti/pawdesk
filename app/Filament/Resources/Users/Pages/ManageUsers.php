@@ -33,6 +33,10 @@ class ManageUsers extends ListRecords
         $action = CreateAction::make()
             ->createAnother(false)
             ->modalWidth(Width::Small)
+            // L'invito passwordless è annunciato prima del salvataggio (#249),
+            // con la stessa copy del "Reinvia" della tabella: la mailbox
+            // dell'utente riceverà il link appena creato l'account.
+            ->modalDescription("Verrà inviato un link di accesso all'indirizzo email dell'utente.")
             ->after(function (User $record): void {
                 $record->tenants()->attach(Filament::getTenant());
 
