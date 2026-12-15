@@ -76,6 +76,13 @@ class FirstVisitWizard extends Action
         return parent::make($name)
             ->label('Nuovo cliente')
             ->icon(Heroicon::OutlinedUserPlus)
+            // The only channel that crosses the FullCalendar custom-button
+            // rendering (the plugin maps hint = tooltip): it is what
+            // differentiates this surface from the customers page's
+            // same-named plain form (ruling 2), stating both the content
+            // and the optionality without renaming the button (ui/ux
+            // consultation, 15/12/2026).
+            ->tooltip('Registra anagrafica, animale e primo appuntamento — ultimi due facoltativi')
             ->modalHeading('Nuovo cliente')
             ->modalSubmitActionLabel('Registra')
             ->slideOver()

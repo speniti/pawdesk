@@ -302,7 +302,11 @@ test('the wizard keeps the declared container and affordance copy', function () 
     expect($wizard->isModalSlideOver())->toBeTrue()
         ->and($wizard->getModalWidth())->toBe(Width::ExtraLarge)
         ->and($wizard->getModalDescription())->toBeNull()
-        ->and($wizard->getModalSubmitActionLabel())->toBe('Registra');
+        ->and($wizard->getModalSubmitActionLabel())->toBe('Registra')
+        // The tooltip is the differentiator from the customers page's
+        // same-named plain form: the plugin maps it as the FullCalendar
+        // custom button's hint (vendor customButtons()).
+        ->and($wizard->getTooltip())->toBe('Registra anagrafica, animale e primo appuntamento — ultimi due facoltativi');
 });
 
 test('the wizard saves into the tenant the operator is working in', function () {
