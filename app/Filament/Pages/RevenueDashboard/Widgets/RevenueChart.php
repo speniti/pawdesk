@@ -9,9 +9,12 @@ use App\Models\Tenant;
 use App\Services\TenantRevenue;
 use Filament\Facades\Filament;
 use Filament\Widgets\ChartWidget;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
 class RevenueChart extends ChartWidget
 {
+    use InteractsWithPageFilters;
+
     /**
      * Header widgets live on a 2-column grid; the base Widget span of 1
      * would half the chart's width (#98). Full span stacks it under the
@@ -41,7 +44,9 @@ class RevenueChart extends ChartWidget
         /** @var Tenant $tenant */
         $tenant = Filament::getTenant();
         $revenue = app(TenantRevenue::class);
-        $year = now()->year;
+        // Anno del selettore pagina (#259), validated come nello stats widget:
+        // la proprietà Livewire è manipolabile, il fallback è l'anno corrente.
+        $year = $revenue->resolveYear($tenant, $this->pageFilters['year'] ?? null);
 
         return [
             'datasets' => [

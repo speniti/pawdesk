@@ -11,12 +11,15 @@ use App\Services\TenantRevenue;
 use App\Support\Money;
 use Filament\Facades\Filament;
 use Filament\Support\Icons\Heroicon;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Number;
 
 class RevenueStats extends BaseWidget
 {
+    use InteractsWithPageFilters;
+
     protected ?string $pollingInterval = null;
 
     /**
@@ -41,14 +44,23 @@ class RevenueStats extends BaseWidget
         /** @var Tenant $tenant */
         $tenant = Filament::getTenant();
         $revenue = app(TenantRevenue::class);
-        $year = now()->year;
+        // Anno del selettore pagina (#259): validated fallback su quello
+        // corrente, il valore arriva da una proprietà Livewire manipolabile.
+        $year = $revenue->resolveYear($tenant, $this->pageFilters['year'] ?? null);
+        $isCurrentYear = $year === now()->year;
 
         $ytd = $revenue->totalForYear($tenant, $year);
-        $samePeriodLastYear = $revenue->totalBetween(
-            $tenant,
-            now()->subYear()->startOfYear(),
-            now()->subYear()->endOfDay(),
-        );
+
+        // Anno in corso: confronto "stesso periodo" fino a oggi; anni chiusi:
+        // anno intero contro anno intero — la parte già trascorsa di un anno
+        // passato non è mancato, è finito.
+        $referenceYear = $isCurrentYear
+            ? $revenue->totalBetween(
+                $tenant,
+                now()->subYear()->startOfYear(),
+                now()->subYear()->endOfDay(),
+            )
+            : $revenue->totalForYear($tenant, $year - 1);
 
         $config = $tenant->forfettarioTaxConfiguration();
         $estimate = $config !== null
@@ -57,16 +69,16 @@ class RevenueStats extends BaseWidget
 
         return [
             Stat::make("Fatturato {$year}", Money::formatCents($ytd))
-                ->description($this->yoyDescription($ytd, $samePeriodLastYear))
-                ->descriptionIcon($this->yoyIcon($ytd, $samePeriodLastYear))
-                ->descriptionColor($this->yoyColor($ytd, $samePeriodLastYear)),
+                ->description($this->yoyDescription($ytd, $referenceYear, $year - 1, $isCurrentYear))
+                ->descriptionIcon($this->yoyIcon($ytd, $referenceYear))
+                ->descriptionColor($this->yoyColor($ytd, $referenceYear)),
 
             $estimate !== null
-                ? Stat::make('Stima tasse anno', Money::formatCents($estimate->totalTaxCents))
+                ? Stat::make("Stima tasse {$year}", Money::formatCents($estimate->totalTaxCents))
                     ->description('INPS '.Money::formatCents($estimate->inpsContributionsCents)
                         .' + imposta '.Money::formatCents($estimate->substituteTaxCents))
                     ->descriptionColor('warning')
-                : Stat::make('Stima tasse anno', '—')
+                : Stat::make("Stima tasse {$year}", '—')
                     ->description('Configura la sezione Fiscalità nelle impostazioni')
                     ->descriptionIcon(Heroicon::OutlinedExclamationTriangle)
                     ->descriptionColor('warning'),
@@ -91,33 +103,35 @@ class RevenueStats extends BaseWidget
     }
 
     /** @return 'success' | 'danger' | 'gray' */
-    private function yoyColor(int $ytd, int $samePeriodLastYear): string
+    private function yoyColor(int $ytd, int $referenceYear): string
     {
-        if ($samePeriodLastYear === 0) {
+        if ($referenceYear === 0) {
             return 'gray';
         }
 
-        return $ytd >= $samePeriodLastYear ? 'success' : 'danger';
+        return $ytd >= $referenceYear ? 'success' : 'danger';
     }
 
-    private function yoyDescription(int $ytd, int $samePeriodLastYear): string
+    private function yoyDescription(int $ytd, int $referenceYear, int $comparisonYear, bool $samePeriod): string
     {
-        if ($samePeriodLastYear === 0) {
-            return 'Nessun dato nello stesso periodo dell\'anno scorso';
+        if ($referenceYear === 0) {
+            return $samePeriod
+                ? 'Nessun dato nello stesso periodo dell\'anno scorso'
+                : "Nessun dato nel {$comparisonYear}";
         }
 
-        $delta = ($ytd - $samePeriodLastYear) / $samePeriodLastYear * 100;
+        $delta = ($ytd - $referenceYear) / $referenceYear * 100;
 
         return ($delta >= 0 ? '+' : '').Number::percentage($delta, maxPrecision: 1, locale: 'it')
-            .' vs stesso periodo '.(now()->year - 1);
+            .($samePeriod ? ' vs stesso periodo '.$comparisonYear : ' vs '.$comparisonYear);
     }
 
-    private function yoyIcon(int $ytd, int $samePeriodLastYear): Heroicon
+    private function yoyIcon(int $ytd, int $referenceYear): Heroicon
     {
-        if ($samePeriodLastYear === 0) {
+        if ($referenceYear === 0) {
             return Heroicon::OutlinedMinus;
         }
 
-        return $ytd >= $samePeriodLastYear ? Heroicon::OutlinedArrowTrendingUp : Heroicon::OutlinedArrowTrendingDown;
+        return $ytd >= $referenceYear ? Heroicon::OutlinedArrowTrendingUp : Heroicon::OutlinedArrowTrendingDown;
     }
 }

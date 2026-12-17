@@ -13,18 +13,35 @@ use App\Models\User;
 use App\Services\Forfettario\ForfettarioTaxEstimator;
 use App\Services\TenantRevenue;
 use App\Support\Money;
+use App\Support\RevenueCsv;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Pages\Dashboard\Concerns\HasFilters;
+use Filament\Pages\Dashboard\Concerns\HasFiltersForm;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Number;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use UnitEnum;
 
 class RevenueDashboard extends Page
 {
+    // Il selettore anno (#259) usa il meccanismo filtri del dashboard vendor:
+    // $filters è #[Url] (l'anno scelto è condivisibile via query string),
+    // la persistenza in sessione ha chiave tenant-scoped (getFiltersSessionKey)
+    // e i widget ricevono $pageFilters iniettata e #[Reactive] — nessun
+    // listener manuale. mountHasFilters() è un mount hook del trait scoperto
+    // automaticamente da Livewire.
+    use HasFilters;
+    use HasFiltersForm;
+
     // Admin bookkeeping surfaces live in the Gestione group (#99), after
     // Utenti (sort 10).
     protected static string|UnitEnum|null $navigationGroup = 'Gestione';
@@ -61,6 +78,7 @@ class RevenueDashboard extends Page
 
         if ($config === null) {
             return $schema->components([
+                $this->getFiltersFormContentComponent(),
                 Section::make('Stima tasse non disponibile')
                     ->description('Compila la sezione Fiscalità (regime forfettario) nelle impostazioni dell\'attività per vedere la stima di imposte e contributi.')
                     ->icon(Heroicon::OutlinedExclamationTriangle)
@@ -75,16 +93,22 @@ class RevenueDashboard extends Page
             ]);
         }
 
-        $revenueCents = app(TenantRevenue::class)->totalForYear($tenant, now()->year);
+        $revenue = app(TenantRevenue::class);
+        // L'anno arriva dai filtri pagina (manipolabili da client Livewire):
+        // resolveYear valida contro lo storico del salone prima di toccare
+        // una query, con fallback sull'anno corrente.
+        $year = $revenue->resolveYear($tenant, $this->filters['year'] ?? null);
+        $revenueCents = $revenue->totalForYear($tenant, $year);
         $estimate = app(ForfettarioTaxEstimator::class)->estimate($revenueCents, $config);
 
         return $schema->components([
+            $this->getFiltersFormContentComponent(),
             Section::make('Come si calcola la stima')
                 ->description('Regime forfettario: l\'imposta sostitutiva si applica all\'imponibile ridotto dai contributi previdenziali, che restano comunque dovuti.')
                 ->icon(Heroicon::OutlinedCalculator)
                 ->schema([
                     TextEntry::make('revenue')
-                        ->label('Fatturato '.now()->year)
+                        ->label('Fatturato '.$year)
                         ->state(Money::formatCents($revenueCents)),
                     TextEntry::make('taxable_income')
                         ->label("Imponibile (coefficiente {$config->coefficientPercent}%)")
@@ -112,6 +136,55 @@ class RevenueDashboard extends Page
         ]);
     }
 
+    /** Pubblico perché l'azione header lo invoca: restituire il download direttamente rende il flusso testabile. */
+    public function exportCsv(): StreamedResponse
+    {
+        $tenant = Filament::getTenant();
+
+        assert($tenant instanceof Tenant);
+
+        $revenue = app(TenantRevenue::class);
+        $year = $revenue->resolveYear($tenant, $this->filters['year'] ?? null);
+        $monthly = $revenue->monthlyForYear($tenant, $year);
+
+        return response()->streamDownload(
+            function () use ($monthly): void {
+                echo RevenueCsv::build($monthly);
+            },
+            "fatturato-{$tenant->slug}-{$year}.csv",
+        );
+    }
+
+    /** La barra filtri del selettore anno (#259), schema "filtersForm" con statePath "filters" dal trait. */
+    public function filtersForm(Schema $schema): Schema
+    {
+        $tenant = Filament::getTenant();
+
+        $currentYear = now()->year;
+        $firstYear = $tenant instanceof Tenant
+            ? app(TenantRevenue::class)->firstTreatmentYear($tenant) ?? $currentYear
+            : $currentYear;
+
+        // Dal più recente al più vecchio: l'ultima annualità è il caso d'uso
+        // più frequente e si trova in cima alla dropdown.
+        $years = range($currentYear, $firstYear);
+
+        return $schema
+            ->components([
+                Select::make('year')
+                    ->label('Anno')
+                    ->options(array_combine($years, $years))
+                    ->default($currentYear)
+                    ->live(),
+            ]);
+    }
+
+    /** Stesso rendering della Dashboard vendor: il form filtri sopra i widget. */
+    public function getFiltersFormContentComponent(): Component
+    {
+        return EmbeddedSchema::make('filtersForm');
+    }
+
     /** Same tenant-membership gate as the tenant settings page: cross-tenant users get a 404. */
     public function mount(): void
     {
@@ -122,6 +195,17 @@ class RevenueDashboard extends Page
             $user instanceof User && $tenant instanceof Tenant && $user->canAccessTenant($tenant),
             404,
         );
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('exportCsv')
+                ->label('Esporta CSV')
+                ->icon(Heroicon::OutlinedArrowDownTray)
+                ->color('gray')
+                ->action(fn (): StreamedResponse => $this->exportCsv()),
+        ];
     }
 
     /** @return array<class-string<RevenueChart|RevenueStats>> */

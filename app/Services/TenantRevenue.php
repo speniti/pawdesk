@@ -10,8 +10,23 @@ use Illuminate\Support\Carbon;
 
 class TenantRevenue
 {
+    /** @var array<int, int|null> */
+    protected array $firstYearCache = [];
+
     /** @var array<int, array<int, array<int, int>>> */
     protected array $monthlyCache = [];
+
+    /** Year of the tenant's earliest treatment, or null with no history. */
+    public function firstTreatmentYear(Tenant $tenant): ?int
+    {
+        if (array_key_exists($tenant->id, $this->firstYearCache)) {
+            return $this->firstYearCache[$tenant->id];
+        }
+
+        $first = $tenant->treatments()->min('created_at');
+
+        return $this->firstYearCache[$tenant->id] = $first !== null ? Carbon::parse($first)->year : null;
+    }
 
     /**
      * Revenue in cents for each month (keys 1-12) of the given year. Months
@@ -36,6 +51,26 @@ class TenantRevenue
         }
 
         return $this->monthlyCache[$tenant->id][$year] = $monthly;
+    }
+
+    /**
+     * The year the revenue page should report on: the requested one when it
+     * is a real year within the tenant's history, otherwise the current
+     * year. The value travels through Livewire (page filters, query string)
+     * and is client-manipulable, so it never reaches a query unvalidated.
+     */
+    public function resolveYear(Tenant $tenant, mixed $year): int
+    {
+        $requested = is_int($year) ? $year : (is_string($year) && ctype_digit($year) ? (int) $year : null);
+
+        $currentYear = now()->year;
+        $firstYear = $this->firstTreatmentYear($tenant) ?? $currentYear;
+
+        if ($requested !== null && $requested >= $firstYear && $requested <= $currentYear) {
+            return $requested;
+        }
+
+        return $currentYear;
     }
 
     /** Revenue in cents between the two bounds, inclusive. */
