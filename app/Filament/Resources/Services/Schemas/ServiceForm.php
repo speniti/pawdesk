@@ -48,7 +48,12 @@ class ServiceForm
                         Select::make('coat')
                             ->label('Tipo di manto')
                             ->options(Coat::class)
-                            ->nullable(),
+                            ->nullable()
+                            // Il campo filtra la VISIBILITÀ nel booking
+                            // (AppointmentForm::scopedServices): non entra nel
+                            // matching prezzi/durate, che abbina il manto del
+                            // pet alle variazioni (AppointmentPriceCalculator).
+                            ->helperText('Se impostato, il servizio viene proposto nel booking solo per gli animali con questo manto; se vuoto, è proposto a tutti.'),
 
                         TextInput::make('duration_minutes')
                             ->label('Durata base (minuti)')
@@ -80,7 +85,8 @@ class ServiceForm
                             ->label('Combinabile con altri servizi')
                             ->boolean()
                             ->grouped()
-                            ->default(true),
+                            ->default(true)
+                            ->helperText('Per ora è solo informativo: nel booking i servizi selezionati si sommano sempre, anche non combinabili.'),
                     ])
                     ->columns(3),
 

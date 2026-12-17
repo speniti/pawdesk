@@ -226,6 +226,31 @@ test('the visibility filter narrows treatments to the selected visibility', func
         ->assertCanNotSeeTableRecords([$hidden]);
 });
 
+test('the treatment pages title the record with pet and appointment date', function () {
+    $appointment = Appointment::factory()->forTenant($this->tenant)->create([
+        'start_time' => Carbon\Carbon::parse('2026-03-15 10:00:00'),
+    ]);
+
+    $treatment = Treatment::factory()->forAppointment($appointment)->create();
+
+    actingAs($this->admin);
+    bootFilamentPanel($this->tenant);
+
+    $viewPage = Livewire::test(ViewTreatment::class, ['record' => $treatment->id]);
+    assert($viewPage->instance() instanceof ViewTreatment);
+
+    $editPage = Livewire::test(EditTreatment::class, ['record' => $treatment->id]);
+    assert($editPage->instance() instanceof EditTreatment);
+
+    // Data pinnata a mano, non costruita con translatedFormat: il letterale
+    // è valido solo perché phpunit.xml fissa APP_LOCALE=it — cambiarlo deve
+    // far fallire questo test, è la copy utente italiana contrattualizzata.
+    $expected = "{$treatment->pet->name} · 15 mar 2026";
+
+    expect($viewPage->instance()->getTitle())->toBe($expected)
+        ->and($editPage->instance()->getTitle())->toBe($expected);
+});
+
 test('a zero final price stays visible when editing the treatment', function () {
     $this->treatment->update(['final_price' => 0]);
 

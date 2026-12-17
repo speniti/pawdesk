@@ -8,7 +8,9 @@ use App\Enums\Coat;
 use App\Enums\ServiceCategory;
 use App\Enums\ServiceStatus;
 use App\Filament\Resources\Services\ServiceResource;
+use App\Models\Service;
 use App\Support\Money;
+use App\Support\ServiceDeletionGuard;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -19,6 +21,10 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Support\Collection;
+use Illuminate\Support\LazyCollection;
+use Throwable;
 
 class ServicesTable
 {
@@ -93,7 +99,54 @@ class ServicesTable
                     ->icon(Heroicon::OutlinedEllipsisVertical),
             ])
             ->toolbarActions([
-                BulkActionGroup::make([DeleteBulkAction::make()]),
+                // The guard (#244) blocks the delete for services with
+                // appointment history: the modal announces the skipped ones
+                // upfront, the failure notification summarizes them after.
+                BulkActionGroup::make([
+                    DeleteBulkAction::make()
+                        ->modalDescription(function (EloquentCollection|Collection|LazyCollection $records): ?string {
+                            $guardedCount = $records
+                                ->filter(fn (Service $record): bool => ServiceDeletionGuard::hasAppointmentHistory($record))
+                                ->count();
+
+                            if ($guardedCount === 0) {
+                                return null;
+                            }
+
+                            return trans_choice(
+                                ':count servizio selezionato ha appuntamenti nello storico: verrà saltato, gli altri verranno eliminati.|:count servizi selezionati hanno appuntamenti nello storico: verranno saltati, gli altri verranno eliminati.',
+                                $guardedCount,
+                            );
+                        })
+                        ->using(function (DeleteBulkAction $action, EloquentCollection|Collection|LazyCollection $records): void {
+                            // Only the first exception reaches the error log,
+                            // like the vendor default: a systematic failure
+                            // on a large selection must not flood the tracker.
+                            $isFirstException = true;
+
+                            $records->each(function (Service $record) use ($action, &$isFirstException): void {
+                                try {
+                                    ServiceDeletionGuard::delete($record, function (int $appointmentCount) use ($action): void {
+                                        $action->reportBulkProcessingFailure(
+                                            'services_with_appointments',
+                                            fn (int $count): string => trans_choice(
+                                                ':count servizio ha appuntamenti nello storico e non è stato eliminato|:count servizi hanno appuntamenti nello storico e non sono stati eliminati',
+                                                $count,
+                                            ),
+                                        );
+                                    });
+                                } catch (Throwable $exception) {
+                                    $action->reportBulkProcessingFailure();
+
+                                    if ($isFirstException) {
+                                        report($exception);
+
+                                        $isFirstException = false;
+                                    }
+                                }
+                            });
+                        }),
+                ]),
             ])
             ->emptyStateHeading('Nessun servizio trovato')
             ->emptyStateDescription('Prova a rimuovere i filtri oppure creane uno nuovo.')
