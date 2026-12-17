@@ -36,6 +36,10 @@ class AppointmentsTable
                 TextColumn::make('services.name')
                     ->label('Servizi')
                     ->badge()
+                    // Un appuntamento può portare più servizi della Select
+                    // multipla: oltre il terzo la lista si collassa per non
+                    // ingrossare la riga (lista di ritrovamento, non scheda).
+                    ->limitList(3)
                     ->placeholder('-'),
 
                 TextColumn::make('status')

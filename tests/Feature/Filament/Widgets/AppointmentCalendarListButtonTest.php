@@ -56,5 +56,7 @@ test('the list button is not offered to operators who cannot view appointments',
     $options = $widget->options;
 
     expect($options['customButtons'])->not->toHaveKey('list')
-        ->and($options['headerToolbar']['right'])->not->toContain(',list');
+        // Confronto PER TOKEN (non substring): una substring ',list' non
+        // vedrebbe un token orfano se 'list' fosse il primo della toolbar.
+        ->and(explode(',', $options['headerToolbar']['right']))->not->toContain('list');
 });

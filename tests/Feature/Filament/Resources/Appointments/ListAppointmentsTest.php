@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Filament\Resources\Appointments\AppointmentResource;
 use App\Filament\Resources\Appointments\Pages\ListAppointments;
 use App\Models\Appointment;
 use App\Models\Customer;
@@ -23,6 +24,10 @@ beforeEach(function () {
     $this->tenant = Tenant::factory()->create();
     $this->admin = User::factory()->admin()->forTenant($this->tenant)->create();
     $this->staff = User::factory()->forTenant($this->tenant)->create();
+});
+
+afterEach(function () {
+    Carbon::setTestNow();
 });
 
 function listAppointment(Tenant $tenant, array $attributes = []): Appointment
@@ -73,8 +78,8 @@ test('the list shows the most recent appointment first', function () {
 });
 
 test('the status column renders the enum labels as badges', function () {
-    $requested = listAppointment($this->tenant, ['status' => AppointmentStatus::Requested]);
-    $confirmed = listAppointment($this->tenant, ['status' => AppointmentStatus::Confirmed]);
+    listAppointment($this->tenant, ['status' => AppointmentStatus::Requested]);
+    listAppointment($this->tenant, ['status' => AppointmentStatus::Confirmed]);
 
     bootFilamentPanelAs($this->admin, $this->tenant);
 
@@ -104,6 +109,9 @@ test('the status filter narrows the list', function () {
 });
 
 test('the period filter narrows the list with either bound', function (array $data, Appointment $expected, Appointment $other) {
+    // filterTable() qui è sicuro: è un Filter custom, fuori dal path
+    // SelectFilter/deferred che annida lo stato (vedi il test status filter
+    // qui sotto per il perché del flusso browser-equivalente).
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     Livewire::test(ListAppointments::class)
@@ -156,12 +164,15 @@ test('the table searches by pet name', function () {
         ->assertCanNotSeeTableRecords([$other]);
 });
 
-test('manual appointment creation is not possible from the list', function () {
+test('the list offers no create page while creation stays allowed elsewhere', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     // La creazione vive nel calendario (gesto sullo slot) e nel wizard:
-    // la lista è una superficie di ritrovamento, non di creazione.
-    expect(App\Filament\Resources\Appointments\AppointmentResource::getPages())
+    // la lista è una superficie di ritrovamento, non di creazione. La
+    // policy create resta permissiva — questo test impedisce di
+    // "riparare" all'assenza della pagina con un deny in policy, che
+    // romperebbe calendario e wizard.
+    expect(AppointmentResource::getPages())
         ->toHaveKey('index')
         ->toHaveCount(1)
         ->and($this->admin->can('create', Appointment::class))->toBeTrue();
