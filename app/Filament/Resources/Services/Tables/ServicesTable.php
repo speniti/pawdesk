@@ -20,6 +20,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\LazyCollection;
@@ -70,7 +71,11 @@ class ServicesTable
                     ->badge()
                     ->color(fn (ServiceStatus $state): string => $state->getColor()),
             ])
-            ->defaultSort('category', 'asc')
+            // Ordine deterministico (#251): categoria poi nome. La closure
+            // viene valutata DOPO l'eventuale sort scelto dall'utente — che
+            // resta primario — e il vendor aggiunge già id come ultimo
+            // tiebreak (CanSortRecords::hasDefaultKeySort).
+            ->defaultSort(fn (Builder $query): Builder => $query->orderBy('category')->orderBy('name'))
             ->filters([
                 SelectFilter::make('category')
                     ->label('Categoria')

@@ -55,6 +55,9 @@ class TreatmentsTable
                     ->boolean(),
             ])
             ->defaultSort('appointment.start_time', 'desc')
+            // Il periodo è il filtro operativo del salone (#251): sopravvive
+            // all'uscita dalla lista invece di azzerarsi a ogni visita.
+            ->persistFiltersInSession()
             ->filters([
                 // The appointment date is the operational timeline a groomer
                 // browses: range filter working with either bound alone.

@@ -6,6 +6,7 @@ namespace App\Filament\Pages\Auth\Schemas;
 
 use App\Models\User;
 use App\Notifications\SessionsRevokedNotification;
+use App\Support\DeviceLabel;
 use App\Support\SessionRevocation;
 use App\Support\StepUpSchema;
 use Filament\Actions\Action;
@@ -46,9 +47,10 @@ final class SessionHygieneSchema
 
     private static function currentDevice(): string
     {
-        $userAgent = (string) request()->userAgent();
-
-        return $userAgent !== '' ? mb_substr($userAgent, 0, 120) : 'dispositivo sconosciuto';
+        // La mail di revoca condivide l'etichetta leggibile del pannello
+        // (#251): il fallback del parser tronca a 120 come il vecchio
+        // mb_substr, quindi il bound resta lo stesso.
+        return DeviceLabel::fromUserAgent((string) request()->userAgent());
     }
 
     /**
@@ -172,7 +174,11 @@ final class SessionHygieneSchema
             $surrogate = SessionRevocation::surrogateFor((string) $session->id);
 
             $entry = TextEntry::make('session-'.$surrogate)
-                ->state((string) $session->user_agent)
+                // Etichetta leggibile invece della stringa user agent grezza
+                // (#251); l'agente completo resta disponibile nel tooltip
+                // per i casi in cui serve il dettaglio.
+                ->state(DeviceLabel::fromUserAgent((string) $session->user_agent))
+                ->tooltip((string) $session->user_agent)
                 ->label($isCurrent ? 'Questo dispositivo' : 'Dispositivo')
                 ->hint($lastActive)
                 ->columnSpanFull();

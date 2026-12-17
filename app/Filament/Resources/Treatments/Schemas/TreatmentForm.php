@@ -36,7 +36,7 @@ class TreatmentForm
                             ->required()
                             ->numeric()
                             ->minValue(0)
-                            ->formatStateUsing(fn ($state): ?float => $state ? $state / 100 : null)
+                            ->formatStateUsing(fn ($state): ?float => is_numeric($state) ? (float) $state / 100 : null)
                             ->dehydrateStateUsing(fn ($state): ?int => $state !== null ? (int) round($state * 100) : null)
                             ->suffix('€'),
 

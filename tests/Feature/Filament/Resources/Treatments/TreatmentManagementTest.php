@@ -250,3 +250,22 @@ test('the treatment pages title the record with pet and appointment date', funct
     expect($viewPage->instance()->getTitle())->toBe($expected)
         ->and($editPage->instance()->getTitle())->toBe($expected);
 });
+
+test('a zero final price stays visible when editing the treatment', function () {
+    $this->treatment->update(['final_price' => 0]);
+
+    actingAs($this->admin);
+    bootFilamentPanel($this->tenant);
+
+    // Confronto STRICT: assertEquals loose considererebbe null == 0.0 veri e
+    // il bug del falsy passerebbe inosservato.
+    $page = Livewire::test(EditTreatment::class, ['record' => $this->treatment->id]);
+
+    assert($page->instance() instanceof EditTreatment);
+
+    $state = $page->instance()->getSchema('form')
+        ?->getFlatComponents(withActions: false, withHidden: true)['final_price']
+        ?->getState();
+
+    expect($state)->toBe(0.0);
+});

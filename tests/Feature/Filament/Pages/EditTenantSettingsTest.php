@@ -676,3 +676,51 @@ describe('credential status indicators (#161 ux)', function () {
             ]);
     });
 });
+
+describe('dati del salone', function () {
+    test('the salon data section shows the name and a disabled slug', function () {
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        Livewire::test(EditTenantSettings::class)
+            ->assertFormFieldExists('name')
+            ->assertFormFieldExists('slug', fn (TextInput $field): bool => $field->isDisabled());
+    });
+
+    test('saving renames the salon but never touches the slug', function () {
+        $originalSlug = $this->tenant->slug;
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        Livewire::test(EditTenantSettings::class)
+            ->fillForm([
+                'name' => 'Salone Rinominato',
+                'slug' => 'crafted-slug',
+            ])
+            ->call('save')
+            ->assertNotified();
+
+        $this->tenant->refresh();
+
+        expect($this->tenant->name)->toBe('Salone Rinominato')
+            ->and($this->tenant->slug)->toBe($originalSlug);
+    });
+});
+
+describe('dati del salone', function () {
+    test('a slug mutated directly on the livewire state is ignored', function () {
+        $originalSlug = $this->tenant->slug;
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        // Bypass deliberato del disabled (il vendor avverte che il client
+        // Livewire è manipolabile): il guard server-side deve assorbirlo.
+        $page = Livewire::test(EditTenantSettings::class);
+
+        $page->set('data.slug', 'crafted-via-livewire');
+        $page->call('save');
+
+        $this->tenant->refresh();
+
+        expect($this->tenant->slug)->toBe($originalSlug);
+    });
+});
