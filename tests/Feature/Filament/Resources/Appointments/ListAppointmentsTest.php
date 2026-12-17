@@ -1,0 +1,168 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\AppointmentStatus;
+use App\Filament\Resources\Appointments\Pages\ListAppointments;
+use App\Models\Appointment;
+use App\Models\Customer;
+use App\Models\Pet;
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Support\Carbon;
+use Livewire\Livewire;
+
+use function Pest\Laravel\actingAs;
+
+beforeEach(function () {
+    // Pin the clock mid-year: le date dei fixture sono letterali e il sort
+    // di default è sulle date — senza pin il default now()->addDays() della
+    // factory attraverserebbe l'anno al cambio reale.
+    Carbon::setTestNow('2026-06-15 10:00');
+
+    $this->tenant = Tenant::factory()->create();
+    $this->admin = User::factory()->admin()->forTenant($this->tenant)->create();
+    $this->staff = User::factory()->forTenant($this->tenant)->create();
+});
+
+function listAppointment(Tenant $tenant, array $attributes = []): Appointment
+{
+    return Appointment::factory()->forTenant($tenant)->create($attributes);
+}
+
+test('staff and admin can access the appointments list', function (User $user) {
+    actingAs($user);
+    bootFilamentPanel($this->tenant);
+
+    Livewire::test(ListAppointments::class)->assertOk();
+})->with([
+    'admin' => fn () => test()->admin,
+    'staff' => fn () => test()->staff,
+]);
+
+test('an admin outside the tenant cannot access the appointments list', function () {
+    $otherAdmin = User::factory()->admin()->create();
+
+    bootFilamentPanelAs($otherAdmin, $this->tenant);
+
+    // La policy viewAny richiede la membership del salone corrente (#92):
+    // il gate è 403 per ruolo/contesto, non 404 da mount.
+    Livewire::test(ListAppointments::class)->assertStatus(403);
+});
+
+test('the list shows only the current tenant appointments', function () {
+    $local = listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-06-20 09:00:00')]);
+    $foreignTenant = Tenant::factory()->create();
+    $foreign = listAppointment($foreignTenant, ['start_time' => Carbon::parse('2026-06-21 09:00:00')]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ListAppointments::class)
+        ->assertCanSeeTableRecords([$local])
+        ->assertCanNotSeeTableRecords([$foreign]);
+});
+
+test('the list shows the most recent appointment first', function () {
+    $oldest = listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-05-01 09:00:00')]);
+    $newest = listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-06-20 09:00:00')]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ListAppointments::class)
+        ->assertCanSeeTableRecords([$newest, $oldest], inOrder: true);
+});
+
+test('the status column renders the enum labels as badges', function () {
+    $requested = listAppointment($this->tenant, ['status' => AppointmentStatus::Requested]);
+    $confirmed = listAppointment($this->tenant, ['status' => AppointmentStatus::Confirmed]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ListAppointments::class)
+        ->assertOk()
+        ->assertSeeText('Richiesto')
+        ->assertSeeText('Confermato');
+});
+
+test('the status filter narrows the list', function () {
+    $requested = listAppointment($this->tenant, ['status' => AppointmentStatus::Requested]);
+    $confirmed = listAppointment($this->tenant, ['status' => AppointmentStatus::Confirmed]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // Flusso browser-equivalente: i filtri sono DEFERRED di default in
+    // v5.12 — l'utente scrive in tableDeferredFilters e applica col
+    // bottone. Il helper filterTable() scrive direttamente tableFilters e
+    // l'interazione con la sincronizzazione dei form deferred annida lo
+    // stato (value = ['value' => …]) facendo crashare l'indicatore nel
+    // render di test: path reale dell'utente è questo.
+    Livewire::test(ListAppointments::class)
+        ->set('tableDeferredFilters.status', ['value' => AppointmentStatus::Requested->value])
+        ->call('applyTableFilters')
+        ->assertCanSeeTableRecords([$requested])
+        ->assertCanNotSeeTableRecords([$confirmed]);
+});
+
+test('the period filter narrows the list with either bound', function (array $data, Appointment $expected, Appointment $other) {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ListAppointments::class)
+        ->filterTable('periodo', data: $data)
+        ->assertCanSeeTableRecords([$expected])
+        ->assertCanNotSeeTableRecords([$other]);
+})->with([
+    'range' => fn () => [
+        ['dal' => '2026-06-01', 'al' => '2026-06-30'],
+        listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-06-10 09:00:00')]),
+        listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-07-10 09:00:00')]),
+    ],
+    'solo dal' => fn () => [
+        ['dal' => '2026-07-01'],
+        listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-07-10 09:00:00')]),
+        listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-06-10 09:00:00')]),
+    ],
+    'solo al' => fn () => [
+        ['al' => '2026-05-31'],
+        listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-05-10 09:00:00')]),
+        listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-06-10 09:00:00')]),
+    ],
+]);
+
+test('the table searches by customer name', function () {
+    $customer = Customer::factory()->for($this->tenant)->create(['last_name' => 'Ricercata']);
+    $pet = Pet::factory()->for($this->tenant)->for($customer)->create();
+    $target = listAppointment($this->tenant, ['customer_id' => $customer->id, 'pet_id' => $pet->id]);
+    $other = listAppointment($this->tenant);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ListAppointments::class)
+        ->searchTable('Ricercata')
+        ->assertCanSeeTableRecords([$target])
+        ->assertCanNotSeeTableRecords([$other]);
+});
+
+test('the table searches by pet name', function () {
+    $customer = Customer::factory()->for($this->tenant)->create();
+    $pet = Pet::factory()->for($this->tenant)->for($customer)->create(['name' => 'Fidocercato']);
+    $target = listAppointment($this->tenant, ['customer_id' => $customer->id, 'pet_id' => $pet->id]);
+    $other = listAppointment($this->tenant);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ListAppointments::class)
+        ->searchTable('Fidocercato')
+        ->assertCanSeeTableRecords([$target])
+        ->assertCanNotSeeTableRecords([$other]);
+});
+
+test('manual appointment creation is not possible from the list', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // La creazione vive nel calendario (gesto sullo slot) e nel wizard:
+    // la lista è una superficie di ritrovamento, non di creazione.
+    expect(App\Filament\Resources\Appointments\AppointmentResource::getPages())
+        ->toHaveKey('index')
+        ->toHaveCount(1)
+        ->and($this->admin->can('create', Appointment::class))->toBeTrue();
+});
