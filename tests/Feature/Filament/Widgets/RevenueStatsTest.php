@@ -139,6 +139,11 @@ it('shows a past year against the full previous year', function () {
 
     // L'anno arriva come stringa dal query string (?filters[year]=2025): il
     // widget deve normalizzarlo, non fidarsi del tipo.
+    //
+    // pageFilters è iniettata qui direttamente: la propagazione reattiva
+    // pagina→widget (vendor Page::getWidgetsSchemaComponents → #[Reactive])
+    // è comportamento vendor e non è riprodotta da questi test — il test
+    // pagina copre la sezione content, l'iniezione copre il contratto widget.
     Livewire::test(RevenueStats::class, ['pageFilters' => ['year' => '2025']])
         ->assertOk()
         ->assertSeeText('Fatturato 2025')

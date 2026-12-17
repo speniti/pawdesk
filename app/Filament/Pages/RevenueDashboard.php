@@ -101,10 +101,17 @@ class RevenueDashboard extends Page
         $revenueCents = $revenue->totalForYear($tenant, $year);
         $estimate = app(ForfettarioTaxEstimator::class)->estimate($revenueCents, $config);
 
+        // Su un anno chiuso la stima usa la configurazione fiscale di oggi
+        // (coefficiente, INPS, aliquota): il caveat rende onesta la lettura
+        // storica quando i parametri sono cambiati nel frattempo.
+        $estimateCaveat = $year === now()->year
+            ? ''
+            : ' La stima usa i parametri fiscali attuali.';
+
         return $schema->components([
             $this->getFiltersFormContentComponent(),
             Section::make('Come si calcola la stima')
-                ->description('Regime forfettario: l\'imposta sostitutiva si applica all\'imponibile ridotto dai contributi previdenziali, che restano comunque dovuti.')
+                ->description('Regime forfettario: l\'imposta sostitutiva si applica all\'imponibile ridotto dai contributi previdenziali, che restano comunque dovuti.'.$estimateCaveat)
                 ->icon(Heroicon::OutlinedCalculator)
                 ->schema([
                     TextEntry::make('revenue')
@@ -139,9 +146,12 @@ class RevenueDashboard extends Page
     /** Pubblico perché l'azione header lo invoca: restituire il download direttamente rende il flusso testabile. */
     public function exportCsv(): StreamedResponse
     {
+        // Guard esplicito invece di assert() (no-op con zend.assertions
+        // spente in produzione): stessa disciplina del gate di mount().
+        /** @var Tenant|null $tenant */
         $tenant = Filament::getTenant();
 
-        assert($tenant instanceof Tenant);
+        abort_unless($tenant instanceof Tenant, 404);
 
         $revenue = app(TenantRevenue::class);
         $year = $revenue->resolveYear($tenant, $this->filters['year'] ?? null);
@@ -152,6 +162,7 @@ class RevenueDashboard extends Page
                 echo RevenueCsv::build($monthly);
             },
             "fatturato-{$tenant->slug}-{$year}.csv",
+            ['Content-Type' => 'text/csv; charset=UTF-8'],
         );
     }
 
@@ -165,6 +176,11 @@ class RevenueDashboard extends Page
             ? app(TenantRevenue::class)->firstTreatmentYear($tenant) ?? $currentYear
             : $currentYear;
 
+        // Un created_at nel futuro (import, drift timezone) non deve
+        // costruire opzioni ascendenti né offrire anni che resolveYear
+        // respingerebbe comunque: clamp al corrente.
+        $firstYear = min($firstYear, $currentYear);
+
         // Dal più recente al più vecchio: l'ultima annualità è il caso d'uso
         // più frequente e si trova in cima alla dropdown.
         $years = range($currentYear, $firstYear);
@@ -173,8 +189,11 @@ class RevenueDashboard extends Page
             ->components([
                 Select::make('year')
                     ->label('Anno')
-                    ->options(array_combine($years, $years))
-                    ->default($currentYear)
+                    // phpstan: il contratto vendor vuole array<string>, i
+                    // valori arrivano comunque stringhe via query string e
+                    // resolveYear li normalizza.
+                    ->options(array_combine($years, array_map(strval(...), $years)))
+                    ->default((string) $currentYear)
                     ->live(),
             ]);
     }

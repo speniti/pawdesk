@@ -85,6 +85,9 @@ it('renders the selected year against its previous year', function () {
 
     bootFilamentPanelAs($this->admin, $this->tenant);
 
+    // pageFilters è iniettata qui direttamente: la propagazione reattiva
+    // pagina→widget è comportamento vendor (Page::getWidgetsSchemaComponents
+    // → #[Reactive]) e non è riprodotta da questi test.
     /** @var RevenueChart $chart */
     $chart = Livewire::test(RevenueChart::class, ['pageFilters' => ['year' => '2025']])->instance();
     $getData = Closure::bind(fn (): array => $this->getData(), $chart, RevenueChart::class);

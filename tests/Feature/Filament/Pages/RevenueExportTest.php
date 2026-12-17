@@ -50,11 +50,12 @@ test('the csv builder renders months, total and excel-italy formatting', functio
         ->and($csv)->toContain('Dicembre;125,00')
         ->and($csv)->toEndWith("Totale;1364,56\r\n")
         // RFC 4180: righe con CRLF.
-        ->and($csv)->toContain("\r\n");
-});
-
-test('the csv builder counts zero-filled months in the total', function () {
-    expect(RevenueCsv::build(array_fill(1, 12, 0)))->toEndWith("Totale;0,00\r\n");
+        ->and($csv)->toContain("\r\n")
+        // Il caso tutto-zero resta un totale valido (0,00), non vuoto.
+        ->and(RevenueCsv::build(array_fill(1, 12, 0)))->toEndWith("Totale;0,00\r\n")
+        // Una chiave fuori range (input malformato) entra nel totale solo se
+        // compare come riga: mai Totale ≠ somma righe.
+        ->and(RevenueCsv::build([1 => 1000, 13 => 50_000]))->toEndWith("Totale;10,00\r\n");
 });
 
 test('admin exports the csv of the selected year', function () {
@@ -70,7 +71,9 @@ test('admin exports the csv of the selected year', function () {
     $response = $component->instance()->exportCsv();
 
     expect($response)->toBeInstanceOf(StreamedResponse::class)
-        ->and($response->headers->get('Content-Disposition'))->toContain('fatturato-'.$this->tenant->slug.'-2025.csv');
+        ->and($response->headers->get('Content-Disposition'))->toContain('fatturato-'.$this->tenant->slug.'-2025.csv')
+        // Content-Type esplicito: i client legacy non sniffano il payload.
+        ->and($response->headers->get('Content-Type'))->toBe('text/csv; charset=UTF-8');
 
     ob_start();
     ($response->getCallback())();
@@ -82,7 +85,33 @@ test('admin exports the csv of the selected year', function () {
         ->and($body)->not->toContain('Gennaio;200,00');
 });
 
-test('the export streams as a download response', function () {
+test('the export excludes the treatments of other tenants', function () {
+    $otherTenant = Tenant::factory()->create();
+    exportTreatment($otherTenant, '2025-03-10 10:00', 99_999);
+
+    exportTreatment($this->tenant, '2025-03-10 10:00', 10_000);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $component = Livewire::test(RevenueDashboard::class)
+        ->set('filters', ['year' => '2025']);
+
+    $response = $component->instance()->exportCsv();
+
+    ob_start();
+    ($response->getCallback())();
+    $body = ob_get_clean();
+
+    expect($body)->toContain('Marzo;100,00')
+        ->and($body)->toContain('Totale;100,00')
+        ->and($body)->not->toContain('999,99');
+});
+
+test('the header action runs without errors and streams the csv of the selected year', function () {
+    // Nota sul limite residuo: l'API di testing Filament non espone il
+    // valore di ritorno dell'azione, quindi il return di exportCsv() è
+    // pinnato dal test diretto qui sopra; questo copre il wiring end-to-end
+    // della header action (esistenza, visibilità, esecuzione senza errori).
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     Livewire::test(RevenueDashboard::class)

@@ -31,7 +31,11 @@ final class RevenueCsv
             $rows[] = [$label, self::formatAmount($monthlyCents[$month] ?? 0)];
         }
 
-        $rows[] = ['Totale', self::formatAmount(array_sum($monthlyCents))];
+        // Il totale somma SOLO i mesi conosciuti: una chiave fuori range
+        // nell'array grezzo (input malformato) non deve finire nel totale
+        // senza comparire in nessuna riga — Totale ≠ somma righe è il bug
+        // peggiore da mascherare in un foglio contabile.
+        $rows[] = ['Totale', self::formatAmount(array_sum(array_intersect_key($monthlyCents, self::MONTH_LABELS)))];
 
         $lines = array_map(
             static fn (array $row): string => implode(';', $row),

@@ -54,7 +54,7 @@ class RevenueStats extends BaseWidget
         // Anno in corso: confronto "stesso periodo" fino a oggi; anni chiusi:
         // anno intero contro anno intero — la parte già trascorsa di un anno
         // passato non è mancato, è finito.
-        $referenceYear = $isCurrentYear
+        $referenceCents = $isCurrentYear
             ? $revenue->totalBetween(
                 $tenant,
                 now()->subYear()->startOfYear(),
@@ -69,9 +69,9 @@ class RevenueStats extends BaseWidget
 
         return [
             Stat::make("Fatturato {$year}", Money::formatCents($ytd))
-                ->description($this->yoyDescription($ytd, $referenceYear, $year - 1, $isCurrentYear))
-                ->descriptionIcon($this->yoyIcon($ytd, $referenceYear))
-                ->descriptionColor($this->yoyColor($ytd, $referenceYear)),
+                ->description($this->yoyDescription($ytd, $referenceCents, $year - 1, $isCurrentYear))
+                ->descriptionIcon($this->yoyIcon($ytd, $referenceCents))
+                ->descriptionColor($this->yoyColor($ytd, $referenceCents)),
 
             $estimate !== null
                 ? Stat::make("Stima tasse {$year}", Money::formatCents($estimate->totalTaxCents))
@@ -103,35 +103,35 @@ class RevenueStats extends BaseWidget
     }
 
     /** @return 'success' | 'danger' | 'gray' */
-    private function yoyColor(int $ytd, int $referenceYear): string
+    private function yoyColor(int $ytd, int $referenceCents): string
     {
-        if ($referenceYear === 0) {
+        if ($referenceCents === 0) {
             return 'gray';
         }
 
-        return $ytd >= $referenceYear ? 'success' : 'danger';
+        return $ytd >= $referenceCents ? 'success' : 'danger';
     }
 
-    private function yoyDescription(int $ytd, int $referenceYear, int $comparisonYear, bool $samePeriod): string
+    private function yoyDescription(int $ytd, int $referenceCents, int $comparisonYear, bool $samePeriod): string
     {
-        if ($referenceYear === 0) {
+        if ($referenceCents === 0) {
             return $samePeriod
                 ? 'Nessun dato nello stesso periodo dell\'anno scorso'
                 : "Nessun dato nel {$comparisonYear}";
         }
 
-        $delta = ($ytd - $referenceYear) / $referenceYear * 100;
+        $delta = ($ytd - $referenceCents) / $referenceCents * 100;
 
         return ($delta >= 0 ? '+' : '').Number::percentage($delta, maxPrecision: 1, locale: 'it')
             .($samePeriod ? ' vs stesso periodo '.$comparisonYear : ' vs '.$comparisonYear);
     }
 
-    private function yoyIcon(int $ytd, int $referenceYear): Heroicon
+    private function yoyIcon(int $ytd, int $referenceCents): Heroicon
     {
-        if ($referenceYear === 0) {
+        if ($referenceCents === 0) {
             return Heroicon::OutlinedMinus;
         }
 
-        return $ytd >= $referenceYear ? Heroicon::OutlinedArrowTrendingUp : Heroicon::OutlinedArrowTrendingDown;
+        return $ytd >= $referenceCents ? Heroicon::OutlinedArrowTrendingUp : Heroicon::OutlinedArrowTrendingDown;
     }
 }

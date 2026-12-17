@@ -15,8 +15,18 @@ use Illuminate\Support\Number;
 use Livewire\Livewire;
 
 beforeEach(function () {
+    // Pin the clock mid-year, come negli altri file revenue: le asserzioni
+    // nuove sono statiche (lista anni, importi) mentre i dati crescono col
+    // tempo — senza pin la CI romperebbe in modo deterministico al cambio
+    // d'anno reale.
+    Carbon::setTestNow('2026-06-15 10:00');
+
     $this->tenant = Tenant::factory()->create();
     $this->admin = User::factory()->admin()->forTenant($this->tenant)->create();
+});
+
+afterEach(function () {
+    Carbon::setTestNow();
 });
 
 describe('authorization', function () {
@@ -137,6 +147,54 @@ describe('year selection', function () {
             ->and(array_keys($select->getOptions()))->toBe([2026, 2025, 2024])
             // L'età dello storico NON viene dai trattamenti degli altri saloni.
             ->and($select->getOptions())->not->toHaveKey(2019);
+    });
+
+    test('a tenant with no history gets only the current year', function () {
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        $component = Livewire::test(RevenueDashboard::class);
+
+        $select = collect($component->instance()->getFiltersForm()->getFlatComponents(withActions: false, withHidden: true))
+            ->first(fn ($schemaComponent) => $schemaComponent instanceof Select);
+
+        expect(array_keys($select->getOptions()))->toBe([2026]);
+    });
+
+    test('a future created_at cannot open future years in the select', function () {
+        // Import o drift timezone possono produrre created_at oltre oggi:
+        // il clamp deve tenere la dropdown decrescente e senza anni che
+        // resolveYear respingerebbe comunque.
+        dashboardTreatment($this->tenant, '2027-01-10 10:00', 10_000);
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        $component = Livewire::test(RevenueDashboard::class);
+
+        $select = collect($component->instance()->getFiltersForm()->getFlatComponents(withActions: false, withHidden: true))
+            ->first(fn ($schemaComponent) => $schemaComponent instanceof Select);
+
+        expect(array_keys($select->getOptions()))->toBe([2026]);
+    });
+
+    test('the estimate section discloses the current fiscal parameters for past years', function () {
+        $this->tenant->forceFill(['settings' => [
+            'tax_coefficient' => 78,
+            'tax_rate' => 15,
+            'inps_mode' => 'percentage',
+            'inps_percentage' => 26,
+        ]])->save();
+
+        dashboardTreatment($this->tenant, '2025-03-10 10:00', 10_000);
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        Livewire::test(RevenueDashboard::class)
+            ->assertOk()
+            ->assertSeeText('Fatturato '.now()->year)
+            // Sull'anno corrente nessun caveat: i parametri SONO attuali.
+            ->assertDontSeeText('La stima usa i parametri fiscali attuali')
+            ->set('filters', ['year' => '2025'])
+            ->assertSeeText('La stima usa i parametri fiscali attuali');
     });
 });
 

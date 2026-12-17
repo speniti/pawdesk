@@ -85,5 +85,9 @@ test('resolveYear keeps an in-range year and falls back to the current one', fun
         // Payload Livewire manipolato: fuori dal range disponibile → anno corrente.
         ->and($this->service->resolveYear($this->tenant, ['crafted']))->toBe(2026)
         ->and($this->service->resolveYear($this->tenant, 2003))->toBe(2026)
-        ->and($this->service->resolveYear($this->tenant, 2099))->toBe(2026);
+        ->and($this->service->resolveYear($this->tenant, 2099))->toBe(2026)
+        // Stringhe fuori range o malformate: nessun cast permissivo deve
+        // trasformare '2025abc' in 2025.
+        ->and($this->service->resolveYear($this->tenant, '9999'))->toBe(2026)
+        ->and($this->service->resolveYear($this->tenant, '2025abc'))->toBe(2026);
 });

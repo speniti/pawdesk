@@ -58,6 +58,12 @@ class TenantRevenue
      * is a real year within the tenant's history, otherwise the current
      * year. The value travels through Livewire (page filters, query string)
      * and is client-manipulable, so it never reaches a query unvalidated.
+     *
+     * Deviazione dalla checklist dell'issue #259 (che proponeva un helper in
+     * App\Support): la normalizzazione vive qui perché è logica di dominio
+     * tenant-scoped che dipende da firstTreatmentYear — stessa casa e stessa
+     * cache delle altre query di fatturato — mentre App\Support ospita
+     * builder puri senza I/O (Money, RevenueCsv).
      */
     public function resolveYear(Tenant $tenant, mixed $year): int
     {
