@@ -66,6 +66,26 @@ class TreatmentResource extends Resource
         return TreatmentInfolist::configure($schema);
     }
 
+    /**
+     * A treatment has no name of its own: its operational identity is the
+     * pet and the appointment date (#249), the same pair the table sorts
+     * and filters on. The fallback keeps the vendor title when either side
+     * is missing.
+     */
+    public static function recordTitle(Treatment $record): string
+    {
+        $record->loadMissing(['pet', 'appointment']);
+
+        $petName = $record->pet?->name;
+        $date = $record->appointment?->start_time?->translatedFormat('d M Y');
+
+        if ($petName === null || $date === null) {
+            return static::getModelLabel();
+        }
+
+        return "{$petName} · {$date}";
+    }
+
     public static function table(Table $table): Table
     {
         return TreatmentsTable::configure($table);

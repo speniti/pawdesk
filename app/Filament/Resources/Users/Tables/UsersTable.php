@@ -67,7 +67,8 @@ class UsersTable
             ->recordActions([
                 ActionGroup::make([
                     self::configureEditAction(EditAction::make()
-                        ->modalWidth(Width::Small)),
+                        ->modalWidth(Width::Small)
+                        ->modalDescription(fn (User $record): ?string => self::multiTenantRoleWarning($record))),
 
                     // Rischio accettato #182 (scelta titolare 05/12/2026):
                     // nessuno step-up TOTP su questa action. La capability
@@ -210,6 +211,21 @@ class UsersTable
         }
 
         return "L'utente appartiene anche ad altri saloni: verrà rimossa solo l'appartenenza a questo salone, mentre l'accesso agli altri saloni resterà attivo.";
+    }
+
+    /**
+     * The role is an account-level property (#249): it applies in every
+     * salon the user belongs to, so editing a shared user's role affects
+     * more than the salon on screen — say it before the save, like the
+     * removal warning below.
+     */
+    private static function multiTenantRoleWarning(User $record): ?string
+    {
+        if (! self::isSharedWithOtherTenants($record)) {
+            return null;
+        }
+
+        return "L'utente appartiene anche ad altri saloni: il ruolo è una proprietà dell'account, la modifica vale in tutti i saloni.";
     }
 
     /**
