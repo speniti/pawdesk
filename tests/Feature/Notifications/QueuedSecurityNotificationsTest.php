@@ -9,7 +9,6 @@ use App\Notifications\AdminGrantedNotification;
 use App\Notifications\SessionsRevokedNotification;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Support\Facades\Log;
-use RuntimeException;
 
 /**
  * Le notifiche di detection auth/sicurezza viaggiano in coda (#183): la
