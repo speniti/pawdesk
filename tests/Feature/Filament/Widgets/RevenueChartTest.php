@@ -73,3 +73,40 @@ it('ignores treatments of other tenants', function () {
         ->and(array_sum($data['datasets'][0]['data']))->toBe(45.0)
         ->and(array_sum($data['datasets'][1]['data']))->toBe(0.0);
 });
+
+it('renders the selected year against its previous year', function () {
+    $february2025 = Appointment::factory()->forTenant($this->tenant)->create();
+    Treatment::factory()->forAppointment($february2025)
+        ->create(['final_price' => 4500, 'created_at' => Carbon::parse('2025-02-10 10:00')]);
+
+    $november2024 = Appointment::factory()->forTenant($this->tenant)->create();
+    Treatment::factory()->forAppointment($november2024)
+        ->create(['final_price' => 2000, 'created_at' => Carbon::parse('2024-11-10 10:00')]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // pageFilters è iniettata qui direttamente: la propagazione reattiva
+    // pagina→widget è comportamento vendor (Page::getWidgetsSchemaComponents
+    // → #[Reactive]) e non è riprodotta da questi test.
+    /** @var RevenueChart $chart */
+    $chart = Livewire::test(RevenueChart::class, ['pageFilters' => ['year' => '2025']])->instance();
+    $getData = Closure::bind(fn (): array => $this->getData(), $chart, RevenueChart::class);
+    $data = $getData();
+
+    expect($data['datasets'][0]['label'])->toBe('2025')
+        ->and($data['datasets'][0]['data'][1])->toBe(45.0)
+        ->and($data['datasets'][1]['label'])->toBe('2024')
+        ->and($data['datasets'][1]['data'][10])->toBe(20.0);
+});
+
+it('falls back to the current year when the selected year is crafted', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    /** @var RevenueChart $chart */
+    $chart = Livewire::test(RevenueChart::class, ['pageFilters' => ['year' => 2099]])->instance();
+    $getData = Closure::bind(fn (): array => $this->getData(), $chart, RevenueChart::class);
+    $data = $getData();
+
+    expect($data['datasets'][0]['label'])->toBe('2026')
+        ->and($data['datasets'][1]['label'])->toBe('2025');
+});

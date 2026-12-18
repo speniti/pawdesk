@@ -14,9 +14,11 @@ parameters:
         # L'API di testing Livewire (authenticate, fetchEvents, getMountedAction,
         # getTable, getSchema, getTableFiltersForm) vive su TestableLivewire, ma
         # Livewire::test() è tipata come Component: gap di stub vendor, nessun
-        # fix locale possibile (#83).
+        # fix locale possibile (#83). getFiltersForm ed exportCsv sono metodi
+        # reali della pagina (trait HasFiltersForm / metodo pubblico) con lo
+        # stesso gap di stub (#259).
         -
-            message: '#^Call to an undefined method Livewire\\Component::(authenticate|fetchEvents|getMountedAction|getTable|getSchema|getTableFiltersForm)\(\)\.$#'
+            message: '#^Call to an undefined method Livewire\\Component::(authenticate|fetchEvents|getMountedAction|getTable|getSchema|getTableFiltersForm|getFiltersForm|exportCsv)\(\)\.$#'
             path: tests
         # Il test del bootstrap confronta il middleware col valore RAW
         # dell'ambiente: qui env() è voluto — siamo in un test, il problema
