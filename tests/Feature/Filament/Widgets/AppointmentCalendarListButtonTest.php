@@ -29,9 +29,11 @@ test('the calendar registers the richieste button in the fullcalendar toolbar', 
         ->toHaveKey('richieste')
         ->and($options['customButtons']['richieste']['text'])->toBe('Richieste')
         ->and($options['customButtons']['richieste']['hint'])->toBe('Appuntamenti in attesa di conferma')
-        // Contratto dei chunk: navigazione+Oggi separati dal cluster task
-        // con la grammatica FullCalendar (spazio = gruppo, virgola = chunk).
-        ->and($options['headerToolbar']['right'])->toBe('prev,next,today newCustomer,richieste')
+        // Contratto dei chunk (ruling #265, follow-up utente): navigazione+
+        // Oggi | Richieste | Nuovo cliente — i due task in chunk SEPARATI
+        // (spazio = gruppo con gap e angoli propri; la virgola li compatterebbe
+        // in un gruppo a bordi condivisi con gli spigoli vivi).
+        ->and($options['headerToolbar']['right'])->toBe('prev,next,today richieste newCustomer')
         // Il bottone "Aggiorna" è stato rimosso (#265): il refetch è
         // coperto dal poll a metodo e dalle navigazioni di range.
         ->and($options['headerToolbar']['right'])->not->toContain('refresh');

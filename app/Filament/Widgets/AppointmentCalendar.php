@@ -40,13 +40,14 @@ class AppointmentCalendar extends Calendar
         'headerToolbar' => [
             'left' => 'timeGridDay,timeGridWeek,dayGridMonth',
             'center' => 'title',
-            // FullCalendar: la virgola compatta i bottoni in un chunk, lo
-            // spazio separa i gruppi con un gap — [navigazione+Oggi] |
-            // [task]. I token effettivi nascono dai gate in parseOptions():
+            // FullCalendar: la virgola compatta i bottoni in un chunk a
+            // bordi condivisi, lo spazio li separa in gruppi con gap e
+            // angoli propri — [navigazione+Oggi] | [Richieste] | [Nuovo
+            // cliente]. I token effettivi nascono dai gate in parseOptions():
             // mai un token senza il bottone corrispondente (chip morta nel
             // vendor). "Aggiorna" rimosso in #265: il resync esterno è del
             // poll a metodo (wire:poll sulla vista del widget).
-            'right' => 'prev,next,today newCustomer,richieste',
+            'right' => 'prev,next,today richieste newCustomer',
         ],
         'initialView' => 'timeGridWeek',
     ];
@@ -214,20 +215,9 @@ class AppointmentCalendar extends Calendar
         // in this list without evaluating visible() or authorize() (vendor
         // Calendar::customButtons()), so the authorization filter happens
         // here: operators without a capability get no toolbar button and
-        // no mountable action at all.
+        // no mountable action at all. The array order IS the toolbar order
+        // (the tokens in parseOptions derive from these names).
         $actions = [];
-
-        // The first-visit wizard took the place of "Nuovo appuntamento" in
-        // the toolbar (rework ruling on #240, 14/12/2026, superseding the
-        // M1.3 ruling): the task a new client actually starts on the phone
-        // gets the first-class entry point, while booking for an existing
-        // client stays on the slot gesture — which is also the better tool
-        // for it, since the operator picks the exact slot they see. The
-        // gate is the customer policy: the wizard's root capability is
-        // creating the customer.
-        if (CustomerResource::canCreate()) {
-            $actions[] = FirstVisitWizard::make();
-        }
 
         // The request queue (#265): the daily work of the staff is triaging
         // "Richiesto" appointments, and that must not depend on spotting a
@@ -244,6 +234,18 @@ class AppointmentCalendar extends Calendar
                 ->action(function (): void {
                     $this->redirect(ListAppointments::getUrl(['richieste' => 1]));
                 });
+        }
+
+        // The first-visit wizard took the place of "Nuovo appuntamento" in
+        // the toolbar (rework ruling on #240, 14/12/2026, superseding the
+        // M1.3 ruling): the task a new client actually starts on the phone
+        // gets the first-class entry point, while booking for an existing
+        // client stays on the slot gesture — which is also the better tool
+        // for it, since the operator picks the exact slot they see. The
+        // gate is the customer policy: the wizard's root capability is
+        // creating the customer.
+        if (CustomerResource::canCreate()) {
+            $actions[] = FirstVisitWizard::make();
         }
 
         return $actions;
@@ -265,7 +267,7 @@ class AppointmentCalendar extends Calendar
 
         $options['headerToolbar']['right'] = $taskTokens === []
             ? 'prev,next,today'
-            : 'prev,next,today '.implode(',', $taskTokens);
+            : 'prev,next,today '.implode(' ', $taskTokens);
 
         return parent::parseOptions($options);
     }
