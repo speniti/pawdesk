@@ -184,9 +184,10 @@ test('the richieste query param opens the queue filtered on requested', function
 
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    // Il contratto del bottone "Richieste" del calendario: il query param
-    // deve produrre la coda OGNI volta, anche quando i filtri in sessione
-    // direbbero altro — il mount della pagina vince sulla persistenza.
+    // Il contratto della voce di navigazione "Richieste" (#267, ex bottone
+    // del calendario): il query param deve produrre la coda OGNI volta,
+    // anche quando i filtri in sessione direbbero altro — il mount della
+    // pagina vince sulla persistenza.
     Livewire::withQueryParams(['richieste' => '1'])
         ->test(ListAppointments::class)
         ->assertCanSeeTableRecords([$requested])
@@ -216,7 +217,7 @@ test('the queue filter wins over session-persisted filters', function () {
         ->assertCanSeeTableRecords([$confirmed])
         ->assertCanNotSeeTableRecords([$requested]);
 
-    // 3) Il bottone "Richieste" arriva con il query param: vince sulla
+    // 3) La voce di navigazione arriva con il query param: vince sulla
     //    sessione — mai una coda che mostra "Confermato".
     Livewire::withQueryParams(['richieste' => '1'])
         ->test(ListAppointments::class)

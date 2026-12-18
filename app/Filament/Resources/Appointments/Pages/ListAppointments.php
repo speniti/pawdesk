@@ -16,11 +16,12 @@ class ListAppointments extends ListRecords
     {
         parent::mount();
 
-        // Il bottone "Richieste" del calendario (#265) arriva con il query
-        // param: il filtro diventa lo stato iniziale della tabella, e il
-        // hook booted del trait (che corre DOPO entrambi i mount) legge la
-        // persistenza in sessione SOLO quando tableFilters è null — quindi
-        // questo valore vince sempre e il bottone non può mentire.
+        // La voce di navigazione "Richieste" (#267, ex bottone #265) arriva
+        // con il query param: il filtro diventa lo stato iniziale della
+        // tabella, e il hook booted del trait (che corre DOPO entrambi i
+        // mount) legge la persistenza in sessione SOLO quando tableFilters
+        // è null — quindi questo valore vince sempre e la voce non può
+        // mentire.
         // Nota fedeltà: l'aggiro vale sulla LETTURA della sessione; la
         // SCRITTURA resta (il hook booted del vendor persiste incondizio-
         // natamente con persistFiltersInSession) — aprire il link salva

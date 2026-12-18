@@ -29,6 +29,9 @@ test('the navigation item labels the queue and deep links into it', function () 
         // delega col page name, il RESOURCE prende ($name, $parameters) —
         // il test confronta i due stile per stile.
         ->and($item->getUrl())->toBe(ListAppointments::getUrl(['richieste' => 1]))
+        // Il confronto sopra è strutturale (stessa espressione del prod);
+        // il contratto letterale del query param va pinnato a parte.
+        ->and($item->getUrl())->toContain('richieste=1')
         // Il loop quotidiano vive in cima: tra Calendario (-2) e Clienti (10).
         ->and($item->getSort())->toBe(1);
 });
@@ -59,6 +62,8 @@ test('the navigation badge is hidden on an empty queue', function () {
     // filled('0') è TRUE (helpers.php) e il blade renderizza con
     // @if (filled($badge)): a coda vuota il valore DEVE essere null,
     // mai '0' né 0 — altrimenti il badge mostra uno zero permanente.
+    // Nel RED questo test era già verde (il default vendor è null): è una
+    // GUARDIA non-regressione, non la prova della feature.
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     expect(AppointmentResource::getNavigationBadge())->toBeNull();
@@ -99,6 +104,17 @@ test('the navigation badge caps the displayed count but the tooltip stays exact'
     expect(AppointmentResource::getNavigationBadge())->toBe('99+')
         // Il cap protegge il layout della sidebar, non l'informazione.
         ->and(AppointmentResource::getNavigationBadgeTooltip())->toBe('100 appuntamenti in attesa di conferma');
+});
+
+test('the navigation badge keeps the exact numeric value at the 99 boundary', function () {
+    // Il bordo del cap: 99 è ancora nel ramo default del match — il badge
+    // resta numerico, il "99+" inizia a 100.
+    Appointment::factory()->forTenant($this->tenant)->count(99)->create(['status' => AppointmentStatus::Requested]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    expect(AppointmentResource::getNavigationBadge())->toBe('99')
+        ->and(AppointmentResource::getNavigationBadgeTooltip())->toBe('99 appuntamenti in attesa di conferma');
 });
 
 test('the navigation badge uses the requested status color', function () {
