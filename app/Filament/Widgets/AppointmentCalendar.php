@@ -6,11 +6,13 @@ namespace App\Filament\Widgets;
 
 use App\Enums\AppointmentStatus;
 use App\Filament\Resources\Appointments\AppointmentResource;
+use App\Filament\Resources\Appointments\Pages\ListAppointments;
 use App\Filament\Resources\Customers\Actions\FirstVisitWizard;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Models\Appointment;
 use App\Models\Pet;
 use App\Models\Tenant;
+use App\Models\User;
 use App\Services\AppointmentBookingService;
 use Carbon\Carbon;
 use Filament\Actions\Action;
@@ -38,7 +40,7 @@ class AppointmentCalendar extends Calendar
         'headerToolbar' => [
             'left' => 'timeGridDay,timeGridWeek,dayGridMonth',
             'center' => 'title',
-            'right' => 'prev,next today,refresh,newCustomer',
+            'right' => 'prev,next today,refresh,newCustomer,list',
         ],
         'initialView' => 'timeGridWeek',
     ];
@@ -226,6 +228,20 @@ class AppointmentCalendar extends Calendar
             $actions[] = FirstVisitWizard::make();
         }
 
+        // The tabular list (#261): finding appointments and working the
+        // "Richiesto" queue cannot depend on spotting a colored event on
+        // the grid. The plugin mounts custom actions by name on click
+        // (vendor calendar.ts: $wire.mountAction), so navigating must go
+        // through the action closure — a bare ->url() is never followed.
+        if (self::currentUserCanViewAppointments()) {
+            $actions[] = Action::make('list')
+                ->label('Vedi elenco')
+                ->tooltip('Apri l\'elenco degli appuntamenti')
+                ->action(function (): void {
+                    $this->redirect(ListAppointments::getUrl());
+                });
+        }
+
         return $actions;
     }
 
@@ -239,11 +255,19 @@ class AppointmentCalendar extends Calendar
      */
     protected function parseOptions(array $options): array
     {
+        $toolbar = $options['headerToolbar'];
+
         if (! CustomerResource::canCreate()) {
-            $toolbar = $options['headerToolbar'];
             $toolbar['right'] = str_replace(',newCustomer', '', $toolbar['right']);
-            $options['headerToolbar'] = $toolbar;
         }
+
+        // Same orphan-token discipline: a FullCalendar toolbar token without
+        // a matching custom button renders as an empty inert button shell.
+        if (! self::currentUserCanViewAppointments()) {
+            $toolbar['right'] = str_replace(',list', '', $toolbar['right']);
+        }
+
+        $options['headerToolbar'] = $toolbar;
 
         return parent::parseOptions($options);
     }
@@ -276,6 +300,14 @@ class AppointmentCalendar extends Calendar
             'start_time' => $start,
             'end_time' => $end,
         ]);
+    }
+
+    /** The list shares the appointment viewAny gate (#261, policy #92). */
+    private static function currentUserCanViewAppointments(): bool
+    {
+        $user = Filament::auth()->user();
+
+        return $user instanceof User && $user->can('viewAny', Appointment::class);
     }
 
     /**
