@@ -1,11 +1,11 @@
 # Calendario e appuntamenti
 
-La dashboard di PawDesk è il calendario del salone (menu **Calendario**): qui si spostano e chiudono gli appuntamenti e si pianifica la giornata. Non esiste una pagina separata "Appuntamenti". Le prenotazioni si possono però fare anche dal contesto cliente, dal contesto animale e dal wizard "Nuovo cliente": il form è sempre lo stesso.
+La dashboard di PawDesk è il calendario del salone (menu **Calendario**): qui si spostano e chiudono gli appuntamenti e si pianifica la giornata. Gli appuntamenti sono consultabili anche nell'**elenco tabellare**, che raggiungi dal pulsante **Richieste** del calendario: apre la coda delle richieste da confermare, e togliendo il filtro stato vedi tutto lo storico. Le prenotazioni si possono però fare anche dal contesto cliente, dal contesto animale e dal wizard "Nuovo cliente": il form è sempre lo stesso.
 
 ## La vista
 
 - All'apertura si vede la **settimana**; dai selettori in alto puoi passare alla vista **giorno** o **mese**.
-- Naviga con **precedente**, **successivo** e **oggi**; il pulsante **Aggiorna** ricarica gli eventi.
+- Naviga con **precedente**, **successivo** e **oggi**; gli eventi si ricaricano automaticamente (circa ogni 30 secondi) e a ogni cambio di vista o periodo — le prenotazioni fatte da colleghi in altre postazioni compaiono da sole.
 - Le fasce di apertura del salone (configurate in [Impostazioni](./07-impostazioni.md)) sono evidenziate; il resto della griglia resta in ombra. I giorni senza orari sono giorni di chiusura.
 - La griglia segue la **durata dello slot** del salone (predefinita 30 minuti).
 - Ogni appuntamento è etichettato «nome animale - nome cliente» e colorato secondo lo stato:
@@ -26,7 +26,7 @@ Tre punti di partenza per prenotare, più il wizard per un cliente nuovo:
 - **Dal calendario** — clicca su uno slot libero: **Inizio** e **Fine** arrivano già impostati sullo slot;
 - **Dalla scheda del cliente** — bottone **Prenota**: il cliente è già selezionato, scegli solo l'animale;
 - **Dalla scheda dell'animale** — bottone **Prenota**: cliente e animale sono già selezionati e bloccati, e l'elenco dei servizi è già filtrato per il suo tipo di pelo;
-- **Dal wizard "Nuovo cliente"** — per un cliente alla prima visita: il bottone **Nuovo cliente** sta in cima al calendario e apre una finestra laterale dove registri cliente, animale e prenotazione insieme; ogni step dopo il primo è facoltativo, e se prenoti l'appuntamento compare subito sulla griglia.
+- **Dal wizard "Nuovo cliente"** — per un cliente alla prima visita: il bottone **Nuovo cliente** sta nel toolbar del calendario, accanto a **Richieste**, e apre una finestra laterale dove registri cliente, animale e prenotazione insieme; ogni step dopo il primo è facoltativo, e se prenoti l'appuntamento compare subito sulla griglia.
 
 Dal pannello in poi il form è identico:
 

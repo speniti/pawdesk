@@ -209,10 +209,26 @@ test('the queue filter wins over session-persisted filters', function () {
         ->assertCanSeeTableRecords([$confirmed])
         ->assertCanNotSeeTableRecords([$requested]);
 
-    // 2) Il bottone "Richieste" arriva con il query param: vince sulla
+    // 2) Le varianti falsy del parametro (0, false, stringhe arbitrarie)
+    //    non attivano la coda: la sessione organica resta al comando.
+    Livewire::withQueryParams(['richieste' => '0'])
+        ->test(ListAppointments::class)
+        ->assertCanSeeTableRecords([$confirmed])
+        ->assertCanNotSeeTableRecords([$requested]);
+
+    // 3) Il bottone "Richieste" arriva con il query param: vince sulla
     //    sessione — mai una coda che mostra "Confermato".
     Livewire::withQueryParams(['richieste' => '1'])
         ->test(ListAppointments::class)
+        ->assertCanSeeTableRecords([$requested])
+        ->assertCanNotSeeTableRecords([$confirmed]);
+
+    // 4) Comportamento documentato (fidelity note del mount): la scrittura
+    //    in sessione del vendor è incondizionata, quindi la visita col
+    //    param ha SALVATO la coda come filtro — la visita successiva senza
+    //    parametro resta sulla coda finché l'operatore non cambia filtro
+    //    (il badge removibile è l'escape).
+    Livewire::test(ListAppointments::class)
         ->assertCanSeeTableRecords([$requested])
         ->assertCanNotSeeTableRecords([$confirmed]);
 });

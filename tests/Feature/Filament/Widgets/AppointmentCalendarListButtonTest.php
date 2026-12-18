@@ -40,20 +40,28 @@ test('the calendar registers the richieste button in the fullcalendar toolbar', 
 test('the calendar no longer registers the refresh button', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
+    // assertActionDoesNotExist è più stretto di mount+NotMounted: copre
+    // anche una reintroduzione disabled o url-only dell'azione.
     Livewire::test(AppointmentCalendar::class)
-        ->mountAction('refresh')
-        ->assertActionNotMounted();
+        ->assertActionDoesNotExist('refresh');
 });
 
 test('the calendar polls refreshEvents every 30 seconds', function () {
     // Il contenitore del calendario è wire:ignore: il polling a re-render
     // non ricaricherebbe nulla (#265). Il poll a chiamata di metodo
     // dispatcha l'evento di refresh del plugin senza toccare la vista
-    // (precedente nativo Filament: chart-widget.blade.php).
+    // (precedente nativo Filament: chart-widget.blade.php). Il refetch
+    // EFFETTIVO (fixture esterna che appare senza interazioni, vista e
+    // range invariati) è verificato da probe browser manuale (#265): la
+    // stringa dell'attributo e il dispatch sono la parte copribile in Pest.
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     Livewire::test(AppointmentCalendar::class)
-        ->assertSee('wire:poll.30s="refreshEvents"', escape: false);
+        ->assertSee('wire:poll.30s="refreshEvents"', escape: false)
+        // Il nome nel markup non prova che il metodo esista: il dispatch
+        // dell'evento che il plugin ascolta è il resto del contratto.
+        ->call('refreshEvents')
+        ->assertDispatched('filament-calendar--refresh');
 });
 
 test('the richieste button redirects to the queue', function () {
@@ -84,7 +92,10 @@ test('the richieste button is not offered to operators who cannot view appointme
 
     // Con entrambi i gate negati il vendor omette del tutto la chiave
     // customButtons (nessuna azione = nessun bottone): il cluster task
-    // sparisce per intero, costruzione dinamica dei token.
+    // sparisce per intero, costruzione dinamica dei token. Le combinazioni
+    // MISTE (canCreate true + viewAny false) sono oggi irraggiungibili: le
+    // due policy condividono lo stesso predicato (isStaffOrAdmin +
+    // isMemberOfCurrentTenant) — il builder per token le gestirebbe comunque.
     expect($options['customButtons'] ?? [])
         ->not->toHaveKey('richieste')
         ->and($options['headerToolbar']['right'])->toBe('prev,next,today');

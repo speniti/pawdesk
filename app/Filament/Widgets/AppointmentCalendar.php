@@ -251,23 +251,17 @@ class AppointmentCalendar extends Calendar
 
     /**
      * The vendor mount() is final and runs this hook to finalize the
-     * calendar options. The task tokens are built HERE from the same gates
-     * that mount the actions: FullCalendar renders any toolbar token
-     * without a matching custom button as an empty inert button shell, so
-     * tokens are never written down statically — they exist only when the
-     * action exists.
+     * calendar options. The task tokens are DERIVED from the mounted
+     * actions (FullCalendar names custom buttons after them): a single
+     * source of truth, so a token can never exist without its button —
+     * which would render as an empty inert button shell. The static
+     * default in $options never reaches FullCalendar: this rebuild wins.
      */
     protected function parseOptions(array $options): array
     {
-        $taskTokens = [];
-
-        if (CustomerResource::canCreate()) {
-            $taskTokens[] = 'newCustomer';
-        }
-
-        if (self::currentUserCanViewAppointments()) {
-            $taskTokens[] = 'richieste';
-        }
+        $taskTokens = collect($this->customCalendarActions())
+            ->map(fn (Action $action): string => $action->getName())
+            ->all();
 
         $options['headerToolbar']['right'] = $taskTokens === []
             ? 'prev,next,today'

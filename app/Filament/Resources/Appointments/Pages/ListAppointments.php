@@ -14,12 +14,18 @@ class ListAppointments extends ListRecords
 
     public function mount(): void
     {
+        parent::mount();
+
         // Il bottone "Richieste" del calendario (#265) arriva con il query
         // param: il filtro diventa lo stato iniziale della tabella, e il
-        // mount hook del trait (che corre DOPO il mount della classe) legge
-        // la persistenza in sessione SOLO quando tableFilters è null —
-        // quindi questo valore vince sempre e il bottone non può mentire.
-        // Senza parametro comportamento invariato (sessione organica).
+        // hook booted del trait (che corre DOPO entrambi i mount) legge la
+        // persistenza in sessione SOLO quando tableFilters è null — quindi
+        // questo valore vince sempre e il bottone non può mentire.
+        // Nota fedeltà: l'aggiro vale sulla LETTURA della sessione; la
+        // SCRITTURA resta (il hook booted del vendor persiste incondizio-
+        // natamente con persistFiltersInSession) — aprire il link salva
+        // "status: Richiesto" nella propria sessione, che è il desiderato
+        // per il flusso di triage. Senza parametro: sessione organica.
         if (request()->boolean('richieste')) {
             $this->tableFilters = [
                 'status' => ['value' => AppointmentStatus::Requested->value],
