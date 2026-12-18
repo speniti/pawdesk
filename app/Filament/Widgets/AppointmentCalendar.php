@@ -6,13 +6,11 @@ namespace App\Filament\Widgets;
 
 use App\Enums\AppointmentStatus;
 use App\Filament\Resources\Appointments\AppointmentResource;
-use App\Filament\Resources\Appointments\Pages\ListAppointments;
 use App\Filament\Resources\Customers\Actions\FirstVisitWizard;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Models\Appointment;
 use App\Models\Pet;
 use App\Models\Tenant;
-use App\Models\User;
 use App\Services\AppointmentBookingService;
 use Carbon\Carbon;
 use Filament\Actions\Action;
@@ -42,12 +40,13 @@ class AppointmentCalendar extends Calendar
             'center' => 'title',
             // FullCalendar: la virgola compatta i bottoni in un chunk a
             // bordi condivisi, lo spazio li separa in gruppi con gap e
-            // angoli propri — [navigazione+Oggi] | [Richieste] | [Nuovo
-            // cliente]. I token effettivi nascono dai gate in parseOptions():
-            // mai un token senza il bottone corrispondente (chip morta nel
-            // vendor). "Aggiorna" rimosso in #265: il resync esterno è del
-            // poll a metodo (wire:poll sulla vista del widget).
-            'right' => 'prev,next,today richieste newCustomer',
+            // angoli propri — [navigazione+Oggi] | [Nuovo cliente]. I token
+            // effettivi nascono dai gate in parseOptions(): mai un token
+            // senza il bottone corrispondente (chip morta nel vendor).
+            // "Aggiorna" rimosso in #265 (il resync esterno è del poll a
+            // metodo) e "Richieste" in #267 (la coda vive come voce di
+            // navigazione con badge nativo).
+            'right' => 'prev,next,today newCustomer',
         ],
         'initialView' => 'timeGridWeek',
     ];
@@ -219,23 +218,6 @@ class AppointmentCalendar extends Calendar
         // (the tokens in parseOptions derive from these names).
         $actions = [];
 
-        // The request queue (#265): the daily work of the staff is triaging
-        // "Richiesto" appointments, and that must not depend on spotting a
-        // colored event on the grid. The query parameter is the honest-queue
-        // contract: ListAppointments::mount() turns it into the status
-        // filter bypassing the session persistence, so the button shows the
-        // queue every time. The plugin mounts custom actions by name on
-        // click (vendor calendar.ts: $wire.mountAction), so navigating must
-        // go through the action closure — a bare ->url() is never followed.
-        if (self::currentUserCanViewAppointments()) {
-            $actions[] = Action::make('richieste')
-                ->label('Richieste')
-                ->tooltip('Appuntamenti in attesa di conferma')
-                ->action(function (): void {
-                    $this->redirect(ListAppointments::getUrl(['richieste' => 1]));
-                });
-        }
-
         // The first-visit wizard took the place of "Nuovo appuntamento" in
         // the toolbar (rework ruling on #240, 14/12/2026, superseding the
         // M1.3 ruling): the task a new client actually starts on the phone
@@ -300,14 +282,6 @@ class AppointmentCalendar extends Calendar
             'start_time' => $start,
             'end_time' => $end,
         ]);
-    }
-
-    /** The list shares the appointment viewAny gate (#261, policy #92). */
-    private static function currentUserCanViewAppointments(): bool
-    {
-        $user = Filament::auth()->user();
-
-        return $user instanceof User && $user->can('viewAny', Appointment::class);
     }
 
     /**
