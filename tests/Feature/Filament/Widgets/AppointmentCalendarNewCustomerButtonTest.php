@@ -60,7 +60,10 @@ test('the new customer button is not offered to operators who cannot create cust
     // The toolbar token must go too: FullCalendar renders any toolbar token
     // without a matching custom button as an empty inert button shell, so a
     // leftover token would show a dead chip on the operator's toolbar.
-    expect($options['customButtons'])->not->toHaveKey('newCustomer')
+    // Since #265 removed the ungated "refresh" button, an operator with no
+    // capability at all leaves the calendar with NO custom buttons: the
+    // vendor omits the whole customButtons key in that case.
+    expect($options['customButtons'] ?? [])->not->toHaveKey('newCustomer')
         ->and($options['headerToolbar']['right'])->not->toContain('newCustomer');
 
     Livewire::test(AppointmentCalendar::class)

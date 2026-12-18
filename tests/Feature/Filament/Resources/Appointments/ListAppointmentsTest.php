@@ -177,3 +177,42 @@ test('the list offers no create page while creation stays allowed elsewhere', fu
         ->toHaveCount(1)
         ->and($this->admin->can('create', Appointment::class))->toBeTrue();
 });
+
+test('the richieste query param opens the queue filtered on requested', function () {
+    $requested = listAppointment($this->tenant, ['status' => AppointmentStatus::Requested]);
+    $confirmed = listAppointment($this->tenant, ['status' => AppointmentStatus::Confirmed]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // Il contratto del bottone "Richieste" del calendario: il query param
+    // deve produrre la coda OGNI volta, anche quando i filtri in sessione
+    // direbbero altro — il mount della pagina vince sulla persistenza.
+    Livewire::withQueryParams(['richieste' => '1'])
+        ->test(ListAppointments::class)
+        ->assertCanSeeTableRecords([$requested])
+        ->assertCanNotSeeTableRecords([$confirmed]);
+});
+
+test('the queue filter wins over session-persisted filters', function () {
+    $requested = listAppointment($this->tenant, ['status' => AppointmentStatus::Requested]);
+    $confirmed = listAppointment($this->tenant, ['status' => AppointmentStatus::Confirmed]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // 1) L'operatore filtra organicamente: la persistenza in sessione
+    //    (#251) deve continuare a funzionare senza il query param.
+    Livewire::test(ListAppointments::class)
+        ->set('tableDeferredFilters.status', ['value' => AppointmentStatus::Confirmed->value])
+        ->call('applyTableFilters');
+
+    Livewire::test(ListAppointments::class)
+        ->assertCanSeeTableRecords([$confirmed])
+        ->assertCanNotSeeTableRecords([$requested]);
+
+    // 2) Il bottone "Richieste" arriva con il query param: vince sulla
+    //    sessione — mai una coda che mostra "Confermato".
+    Livewire::withQueryParams(['richieste' => '1'])
+        ->test(ListAppointments::class)
+        ->assertCanSeeTableRecords([$requested])
+        ->assertCanNotSeeTableRecords([$confirmed]);
+});

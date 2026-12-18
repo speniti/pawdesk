@@ -40,7 +40,13 @@ class AppointmentCalendar extends Calendar
         'headerToolbar' => [
             'left' => 'timeGridDay,timeGridWeek,dayGridMonth',
             'center' => 'title',
-            'right' => 'prev,next today,refresh,newCustomer,list',
+            // FullCalendar: la virgola compatta i bottoni in un chunk, lo
+            // spazio separa i gruppi con un gap — [navigazione+Oggi] |
+            // [task]. I token effettivi nascono dai gate in parseOptions():
+            // mai un token senza il bottone corrispondente (chip morta nel
+            // vendor). "Aggiorna" rimosso in #265: il resync esterno è del
+            // poll a metodo (wire:poll sulla vista del widget).
+            'right' => 'prev,next,today newCustomer,richieste',
         ],
         'initialView' => 'timeGridWeek',
     ];
@@ -207,14 +213,9 @@ class AppointmentCalendar extends Calendar
         // The plugin renders a FullCalendar custom button for every action
         // in this list without evaluating visible() or authorize() (vendor
         // Calendar::customButtons()), so the authorization filter happens
-        // here: operators who cannot create get no toolbar button and no
-        // mountable action at all.
-        $actions = [
-            Action::make('refresh')
-                ->label('Aggiorna')
-                ->tooltip('Aggiorna eventi del calendario')
-                ->action(fn () => $this->refreshEvents()),
-        ];
+        // here: operators without a capability get no toolbar button and
+        // no mountable action at all.
+        $actions = [];
 
         // The first-visit wizard took the place of "Nuovo appuntamento" in
         // the toolbar (rework ruling on #240, 14/12/2026, superseding the
@@ -228,17 +229,20 @@ class AppointmentCalendar extends Calendar
             $actions[] = FirstVisitWizard::make();
         }
 
-        // The tabular list (#261): finding appointments and working the
-        // "Richiesto" queue cannot depend on spotting a colored event on
-        // the grid. The plugin mounts custom actions by name on click
-        // (vendor calendar.ts: $wire.mountAction), so navigating must go
-        // through the action closure — a bare ->url() is never followed.
+        // The request queue (#265): the daily work of the staff is triaging
+        // "Richiesto" appointments, and that must not depend on spotting a
+        // colored event on the grid. The query parameter is the honest-queue
+        // contract: ListAppointments::mount() turns it into the status
+        // filter bypassing the session persistence, so the button shows the
+        // queue every time. The plugin mounts custom actions by name on
+        // click (vendor calendar.ts: $wire.mountAction), so navigating must
+        // go through the action closure — a bare ->url() is never followed.
         if (self::currentUserCanViewAppointments()) {
-            $actions[] = Action::make('list')
-                ->label('Vedi elenco')
-                ->tooltip('Apri l\'elenco degli appuntamenti')
+            $actions[] = Action::make('richieste')
+                ->label('Richieste')
+                ->tooltip('Appuntamenti in attesa di conferma')
                 ->action(function (): void {
-                    $this->redirect(ListAppointments::getUrl());
+                    $this->redirect(ListAppointments::getUrl(['richieste' => 1]));
                 });
         }
 
@@ -247,27 +251,27 @@ class AppointmentCalendar extends Calendar
 
     /**
      * The vendor mount() is final and runs this hook to finalize the
-     * calendar options. The new customer token must be stripped for
-     * operators who cannot create customers: FullCalendar renders any
-     * toolbar token without a matching custom button as an empty inert
-     * button shell, and this class filters the action (and its button) out
-     * of customCalendarActions() rather than hiding it with visible().
+     * calendar options. The task tokens are built HERE from the same gates
+     * that mount the actions: FullCalendar renders any toolbar token
+     * without a matching custom button as an empty inert button shell, so
+     * tokens are never written down statically — they exist only when the
+     * action exists.
      */
     protected function parseOptions(array $options): array
     {
-        $toolbar = $options['headerToolbar'];
+        $taskTokens = [];
 
-        if (! CustomerResource::canCreate()) {
-            $toolbar['right'] = str_replace(',newCustomer', '', $toolbar['right']);
+        if (CustomerResource::canCreate()) {
+            $taskTokens[] = 'newCustomer';
         }
 
-        // Same orphan-token discipline: a FullCalendar toolbar token without
-        // a matching custom button renders as an empty inert button shell.
-        if (! self::currentUserCanViewAppointments()) {
-            $toolbar['right'] = str_replace(',list', '', $toolbar['right']);
+        if (self::currentUserCanViewAppointments()) {
+            $taskTokens[] = 'richieste';
         }
 
-        $options['headerToolbar'] = $toolbar;
+        $options['headerToolbar']['right'] = $taskTokens === []
+            ? 'prev,next,today'
+            : 'prev,next,today '.implode(',', $taskTokens);
 
         return parent::parseOptions($options);
     }
