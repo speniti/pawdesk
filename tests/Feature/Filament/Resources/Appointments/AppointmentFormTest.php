@@ -136,6 +136,31 @@ test('a new pet can be created inline for the selected customer', function () {
         ->sex->toBe(Gender::Unknown);
 });
 
+test('inline pet creation captures the breed the customer pronounces', function () {
+    // #276: l'inline creation eredita le essentialComponents condivise col
+    // wizard — la razza deve essere catturabile anche qui, stessa surface
+    // di partenza per la prima telefonata.
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->mountAction('create')
+        ->fillForm(['customer_id' => (string) $customer->id])
+        ->mountAction(TestAction::make('createOption')->schemaComponent('pet_id'))
+        ->fillForm([
+            'name' => 'Fido',
+            'species' => Species::Dog->value,
+            'breed' => 'Meticcio di Husky',
+            'size' => Size::Medium->value,
+        ])
+        ->callMountedAction();
+
+    expect(Pet::query()->first())
+        ->not->toBeNull()
+        ->breed->toBe('Meticcio di Husky');
+});
+
 test('inline pet creation requires the essential fields', function () {
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
 

@@ -142,6 +142,31 @@ test('the wizard creates the pet without booking when the booking step is left e
         ->and(Appointment::query()->count())->toBe(0);
 });
 
+test('the wizard saves the breed the customer pronounces', function () {
+    // #276: nella prima telefonata la razza è dato volontato ("è un
+    // barboncino") — il campo è opzionale e nessuna regola lo rende
+    // interrogativo; il valore arriva dove l'operatore lo sente.
+    ($this->boot)();
+
+    ($this->mountWizard)()
+        ->fillForm([
+            'first_name' => 'Sara',
+            'last_name' => 'Conti',
+            'phone' => '+39 333 000 1111',
+            'name' => 'Leo',
+            'species' => Species::Dog->value,
+            'breed' => 'Barboncino',
+            'size' => Size::Small->value,
+        ])
+        ->callMountedAction()
+        ->assertHasNoFormErrors()
+        ->assertNotified('Cliente e animale registrati');
+
+    expect(Pet::query()->where('name', 'Leo')->first())
+        ->not->toBeNull()
+        ->breed->toBe('Barboncino');
+});
+
 test('partial pet data is rejected before any record is written', function () {
     ($this->boot)();
 
@@ -418,7 +443,8 @@ test('the save allowlist ignores stray keys even when they reach it', function (
     // guard if the data path ever changes to bypass the schema (raw state
     // reads). This is the layer where the allowlist must discriminate: a
     // crafted payload with stray keys writes only the whitelisted fields
-    // into freshly created, correctly tenanted records.
+    // into freshly created, correctly tenanted records. `breed` left the
+    // stray set in #276 (legitimate field with its own save test above).
     $method = new ReflectionMethod(FirstVisitWizard::class, 'saveFirstVisit');
 
     [$customer, $pet] = $method->invoke(null, [
@@ -431,7 +457,6 @@ test('the save allowlist ignores stray keys even when they reach it', function (
         'tenant_id' => $otherTenant->id,
         'customer_id' => $foreignCustomer->id,
         'pet_id' => 999999,
-        'breed' => 'crafted',
         'health_notes' => 'crafted',
     ]);
 
@@ -443,7 +468,6 @@ test('the save allowlist ignores stray keys even when they reach it', function (
         ->not->toBeNull()
         ->customer_id->toBe($customer->id)
         ->tenant_id->toBe($this->tenant->id)
-        ->breed->toBeNull()
         ->health_notes->toBeNull();
 });
 

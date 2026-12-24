@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Resources\Pets\Pages\CreatePet;
 use App\Filament\Resources\Pets\Pages\EditPet;
 use App\Filament\Resources\Pets\Pages\ListPets;
+use App\Filament\Resources\Pets\Schemas\PetForm;
 use App\Models\Customer;
 use App\Models\Pet;
 use App\Models\Tenant;
@@ -16,6 +17,17 @@ beforeEach(function () {
     $this->tenant = Tenant::factory()->create();
 
     $this->admin = User::factory()->admin()->forTenant($this->tenant)->create();
+});
+
+test('the pet essential components keep the shared field order across surfaces', function () {
+    // #276: le essenziali alimentano il form completo, lo step Pet del
+    // wizard e entrambe le inline creation — il wizard le propaga con
+    // array_values, quindi l'ORDINE delle chiavi È l'ordine delle
+    // superfici (Specie → Razza → Sesso → Taglia, ruling #276 per
+    // congruenza col form completo e con l'intervista telefonica). Un
+    // riordino delle chiavi riordinerebbe ogni superficie in silenzio.
+    expect(array_keys(PetForm::essentialComponents()))
+        ->toBe(['name', 'species', 'breed', 'sex', 'size']);
 });
 
 test('admin can create a pet', function () {
