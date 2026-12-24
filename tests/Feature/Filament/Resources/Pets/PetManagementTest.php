@@ -10,6 +10,7 @@ use App\Models\Customer;
 use App\Models\Pet;
 use App\Models\Tenant;
 use App\Models\User;
+use Filament\Forms\Components\TextInput;
 use Filament\Tables\Filters\SelectFilter;
 use Livewire\Livewire;
 
@@ -28,13 +29,18 @@ test('the pet essential components keep the shared field order across surfaces',
     // Un riordino delle chiavi riordinerebbe ogni superficie in silenzio.
     $essentials = PetForm::essentialComponents();
 
+    // Narrowing per phpstan: getMaxLength() è su TextInput
+    // (CanBeLengthConstrained), non sulla Field base delle essenziali.
+    $breed = $essentials['breed'];
+    assert($breed instanceof TextInput);
+
     expect(array_keys($essentials))
         ->toBe(['name', 'species', 'breed', 'sex', 'size'])
         // La razza resta opzionale per ruling: nessun required (né
         // condizionale) e la lunghezza allineata alla colonna — un futuro
         // required() silenzioso su questo campo fa fallire questo assert.
-        ->and($essentials['breed']->isRequired())->toBeFalse()
-        ->and($essentials['breed']->getMaxLength())->toBe(255);
+        ->and($breed->isRequired())->toBeFalse()
+        ->and($breed->getMaxLength())->toBe(255);
 });
 
 test('admin can create a pet', function () {
