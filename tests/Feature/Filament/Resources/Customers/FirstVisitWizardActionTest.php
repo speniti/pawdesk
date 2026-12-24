@@ -167,6 +167,28 @@ test('the wizard saves the breed the customer pronounces', function () {
         ->breed->toBe('Barboncino');
 });
 
+test('the wizard rejects a breed longer than the column allows before any write', function () {
+    // The schema is the only length guard on the real path (validated
+    // before the data reaches the action, rollback on ValidationException):
+    // this test is the proof that the guard fires (security review #276 M1).
+    ($this->boot)();
+
+    ($this->mountWizard)()
+        ->fillForm([
+            'first_name' => 'Nadia',
+            'last_name' => 'Verdi',
+            'phone' => '+39 333 000 2222',
+            'name' => 'Onda',
+            'species' => Species::Dog->value,
+            'breed' => Str::repeat('a', 256),
+            'size' => Size::Small->value,
+        ])
+        ->callMountedAction()
+        ->assertHasActionErrors(['breed']);
+
+    expect(Pet::query()->where('name', 'Onda')->first())->toBeNull();
+});
+
 test('partial pet data is rejected before any record is written', function () {
     ($this->boot)();
 

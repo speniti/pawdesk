@@ -21,13 +21,20 @@ beforeEach(function () {
 
 test('the pet essential components keep the shared field order across surfaces', function () {
     // #276: le essenziali alimentano il form completo, lo step Pet del
-    // wizard e entrambe le inline creation — il wizard le propaga con
-    // array_values, quindi l'ORDINE delle chiavi È l'ordine delle
-    // superfici (Specie → Razza → Sesso → Taglia, ruling #276 per
-    // congruenza col form completo e con l'intervista telefonica). Un
-    // riordino delle chiavi riordinerebbe ogni superficie in silenzio.
-    expect(array_keys(PetForm::essentialComponents()))
-        ->toBe(['name', 'species', 'breed', 'sex', 'size']);
+    // wizard e entrambe le inline creation — le TRE superfici non-form le
+    // propagano con array_values, quindi l'ORDINE delle chiavi È l'ordine
+    // di render lì (dopo il nome: Specie → Razza → Sesso → Taglia, ruling
+    // #276 per congruenza col form completo e con l'intervista telefonica).
+    // Un riordino delle chiavi riordinerebbe ogni superficie in silenzio.
+    $essentials = PetForm::essentialComponents();
+
+    expect(array_keys($essentials))
+        ->toBe(['name', 'species', 'breed', 'sex', 'size'])
+        // La razza resta opzionale per ruling: nessun required (né
+        // condizionale) e la lunghezza allineata alla colonna — un futuro
+        // required() silenzioso su questo campo fa fallire questo assert.
+        ->and($essentials['breed']->isRequired())->toBeFalse()
+        ->and($essentials['breed']->getMaxLength())->toBe(255);
 });
 
 test('admin can create a pet', function () {

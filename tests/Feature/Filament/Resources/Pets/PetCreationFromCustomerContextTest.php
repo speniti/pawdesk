@@ -40,6 +40,7 @@ test('the customer relation manager create action attaches the pet to the owner'
         ->fillForm([
             'name' => 'Fido',
             'species' => Species::Dog->value,
+            'breed' => 'Barboncino mix',
             'sex' => 'unknown',
             'size' => Size::Medium->value,
             'coat' => Coat::Long->value,
@@ -53,6 +54,7 @@ test('the customer relation manager create action attaches the pet to the owner'
         ->name->toBe('Fido')
         ->customer_id->toBe($customer->id)
         ->tenant_id->toBe($this->tenant->id)
+        ->breed->toBe('Barboncino mix')
         ->coat->value->toBe(Coat::Long->value);
 });
 
@@ -67,7 +69,7 @@ test('the relation manager modal asks exactly for the essential fields and the c
     ])
         ->mountAction(TestAction::make('create')->table(true));
 
-    foreach (['name', 'species', 'sex', 'size', 'coat'] as $field) {
+    foreach (['name', 'species', 'breed', 'sex', 'size', 'coat'] as $field) {
         $component->assertFormFieldExists($field);
     }
 
@@ -87,7 +89,7 @@ test('the relation manager modal asks exactly for the essential fields and the c
             ->all();
     }, null, PetsRelationManager::class)($instance);
 
-    expect($schemaFieldPaths)->toContain('name', 'species', 'sex', 'size', 'coat')
+    expect($schemaFieldPaths)->toContain('name', 'species', 'breed', 'sex', 'size', 'coat')
         ->and($schemaFieldPaths)->not->toContain('customer_id');
 });
 

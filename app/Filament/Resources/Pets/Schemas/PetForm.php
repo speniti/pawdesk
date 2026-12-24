@@ -97,12 +97,13 @@ class PetForm
     /**
      * The fields every pet must have. Shared by the full pet form, the
      * wizard's Pet step and both inline creations (booking and relation
-     * manager) so the surfaces can never drift apart — the wizard spreads
-     * them with array_values, so the KEY ORDER is the field order on every
-     * surface (ruling #276: Specie → Razza → Sesso → Taglia, mirroring the
-     * phone interview). No conditional rules on `breed`: it is volunteered
-     * data (the customer says it), never interrogative, and the optionality
-     * signals stay at step level.
+     * manager) so the surfaces can never drift apart — the three non-form
+     * surfaces spread them with array_values, so the KEY ORDER is the field
+     * order there (ruling #276: Nome, poi Specie → Razza → Sesso → Taglia,
+     * mirroring the phone interview; the full form pins its own order by
+     * key). No conditional rules on `breed`: it is volunteered data (the
+     * customer says it), never interrogative, and the optionality signals
+     * stay at step level.
      *
      * @return array<string, Field>
      */
