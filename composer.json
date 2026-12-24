@@ -98,6 +98,13 @@
         },
         "audit": {
             "abandoned": "report"
+        },
+        "policy": {
+            "advisories": {
+                "ignore-id": {
+                    "PKSA-fzw3-cjhk-3239": "GHSA-84qc-g7hh-cwgg (high): DoS nei reader ODS/XLSX di file craftati. Non raggiungibile: nessun uso dei reader OpenSpout nel grafo (filament/actions 5.12 usa solo il writer XLSX e gli import Filament sono CSV via league/csv; l'app non usa export/import Filament). Accettato finché filament/actions consentirà openspout >=5.16.1 — la 4.x non riceverà fix. Rimozione tracciata in #282."
+                }
+            }
         }
     },
     "minimum-stability": "stable",
