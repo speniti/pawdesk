@@ -64,9 +64,7 @@ class PetForm
                     ->schema([
                         $essentials['species'],
 
-                        TextInput::make('breed')
-                            ->label('Razza')
-                            ->maxLength(255),
+                        $essentials['breed'],
 
                         $essentials['sex'],
 
@@ -97,9 +95,15 @@ class PetForm
     }
 
     /**
-     * The fields every pet must have. Shared by the full pet form and by the
-     * inline creation offered while booking an appointment, so the two
-     * surfaces can never drift apart.
+     * The fields every pet must have. Shared by the full pet form, the
+     * wizard's Pet step and both inline creations (booking and relation
+     * manager) so the surfaces can never drift apart — the three non-form
+     * surfaces spread them with array_values, so the KEY ORDER is the field
+     * order there (ruling #276: Nome, poi Specie → Razza → Sesso → Taglia,
+     * mirroring the phone interview; the full form pins its own order by
+     * key). No conditional rules on `breed`: it is volunteered data (the
+     * customer says it), never interrogative, and the optionality signals
+     * stay at step level.
      *
      * @return array<string, Field>
      */
@@ -115,6 +119,15 @@ class PetForm
                 ->label('Specie')
                 ->options(Species::class)
                 ->required(),
+
+            // Free text, not a breed catalog: crossbreeds ("Barboncino mix")
+            // are the real majority and an incomplete list would force the
+            // operator into "Altro" mid-call (ruling #276). Descriptive
+            // value, no downstream behavior — Select is for fields that
+            // drive it (species/size/coat).
+            'breed' => TextInput::make('breed')
+                ->label('Razza')
+                ->maxLength(255),
 
             'sex' => Select::make('sex')
                 ->label('Sesso')

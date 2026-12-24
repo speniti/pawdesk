@@ -292,6 +292,10 @@ class FirstVisitWizard extends Action
             $pet = new Pet(collect($data)->only([
                 'name',
                 'species',
+                // The breed the customer volunteers on the phone (#276): the
+                // field is descriptive only (no pricing, no rules) and must
+                // survive the whitelist like the rest of the schema.
+                'breed',
                 'sex',
                 'size',
                 'coat',
