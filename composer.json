@@ -98,6 +98,13 @@
         },
         "audit": {
             "abandoned": "report"
+        },
+        "policy": {
+            "advisories": {
+                "ignore": {
+                    "openspout/openspout": "GHSA-84qc-g7hh-cwgg riguarda i reader ODS/XLSX di file craftati; l'app usa openspout solo via filament/actions per l'export (writer). Temporaneo finché Filament non porta openspout >=5.17 (#281)."
+                }
+            }
         }
     },
     "minimum-stability": "stable",
