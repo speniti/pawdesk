@@ -11,10 +11,12 @@ declare(strict_types=1);
  *   non avvisa quando un ID ignorato non corrisponde più a nulla e
  *   Dependabot non tocca la policy.
  *
- * Con policy.advisories presente, le chiavi legacy (config.audit.ignore,
- * ignore-severity, …) restano inerti; SENZA policy — lo stato dal #282 —
- * Composer cade sul ramo legacy e le onora: per package, senza reason, e
- * fuori dal content-hash del lock, quindi senza traccia in un diff.
+ * Con policy.advisories presente le chiavi legacy (config.audit.ignore,
+ * ignore-severity, …) restano inerti — tranne ignore-unreachable, onorato
+ * in entrambi i rami; SENZA policy.advisories — lo stato dal #282 —
+ * Composer cade sul ramo legacy e onora anche ignore, ignore-severity e
+ * block-insecure: per package, senza reason, e fuori dal content-hash del
+ * lock, quindi senza traccia in un diff.
  *
  * Storia: l'entry PKSA-fzw3-cjhk-3239 (openspout, #281) è stata rimossa da
  * #282 — openspout ha backportato il fix nella 4.33.1 (già nel lock) e il
@@ -58,15 +60,20 @@ test('the composer advisory suppression stays scoped and tracked', function () {
 
     // Forme legacy che Composer onora quando manca policy.advisories:
     // ignore per package senza reason, disattivazione totale della policy
-    // e nessuna traccia nel content-hash del lock.
+    // e nessuna traccia nel content-hash del lock. ignore-unreachable è
+    // onorato in entrambi i rami.
     expect($audit)->not->toHaveKey('ignore')
         ->and($audit)->not->toHaveKey('ignore-severity')
+        ->and($audit)->not->toHaveKey('ignore-unreachable')
+        ->and($audit)->not->toHaveKey('block-insecure')
         ->and($policy === false)->toBeFalse()
         ->and(is_array($policy) ? $policy : [])->not->toHaveKey('ignore-unreachable');
 
     $advisories = is_array($policy) ? ($policy['advisories'] ?? []) : [];
 
-    foreach (['ignore', 'ignore-severity', 'audit', 'block'] as $legacyKey) {
+    expect($advisories)->toBeArray();
+
+    foreach (['ignore', 'ignore-severity', 'audit', 'block', 'block-insecure'] as $legacyKey) {
         expect($advisories)->not->toHaveKey($legacyKey);
     }
 
@@ -79,6 +86,7 @@ test('the advisory entry rules catch malformed suppression shapes', function (ar
     'ignore per-package' => [['ignore' => ['openspout/openspout' => '*']], 1],
     'package name in ignore-id' => [['ignore-id' => ['openspout/openspout' => 'tracciato in #282']], 1],
     'reason senza issue' => [['ignore-id' => ['PKSA-xfng-ksst-nh51' => 'motivo senza tracking']], 1],
+    'reason non stringa' => [['ignore-id' => ['PKSA-xfng-ksst-nh51' => null]], 1],
     'entry valida' => [['ignore-id' => ['PKSA-xfng-ksst-nh51' => 'motivo con #282']], 0],
     'una valida e una malformata' => [['ignore-id' => ['PKSA-xfng-ksst-nh51' => '#1', 'ghsb-malformata' => '#2']], 1],
 ]);
