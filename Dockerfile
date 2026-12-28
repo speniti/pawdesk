@@ -6,7 +6,10 @@ FROM serversideup/php:8.6-frankenphp@sha256:37c8879e929f8c9f2920a7ef5a0d018df6a8
 
 USER root
 
-RUN install-php-extensions intl
+# gd serve a composer.json (require-dev, fallback PNG della favicon) e ai
+# canarini pixel di FaviconTest (#218, #260): senza, la build production è
+# verde solo per la cache gha dei layer e il container dev ha la suite rossa.
+RUN install-php-extensions gd intl
 
 USER www-data
 
