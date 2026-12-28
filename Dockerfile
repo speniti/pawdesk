@@ -6,9 +6,11 @@ FROM serversideup/php:8.6-frankenphp@sha256:37c8879e929f8c9f2920a7ef5a0d018df6a8
 
 USER root
 
-# gd serve a composer.json (require-dev, fallback PNG della favicon) e ai
-# canarini pixel di FaviconTest (#218, #260): senza, la build production è
-# verde solo per la cache gha dei layer e il container dev ha la suite rossa.
+# gd serve ai canarini pixel di FaviconTest nel container dev (#260): ext-gd
+# è in require-dev e il composer install --no-dev del target php-deps non la
+# verifica, quindi la build production non dipende da gd — il guard Pest
+# DockerPhpExtensionsTest è l'unica rete CI per le estensioni require-dev
+# dell'immagine (#218, #260).
 RUN install-php-extensions gd intl
 
 USER www-data
