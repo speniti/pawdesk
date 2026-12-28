@@ -8,13 +8,18 @@ declare(strict_types=1);
  * - solo ignore-id per singolo advisory — la forma per package sopprimerebbe
  *   qualunque advisory futuro sul pacchetto, sia nell'audit sia nel solver;
  * - ogni entry cita una issue di tracking (#N) nella reason, perché Composer
- *   non avvisa quando un ID ignorato non serve più e Dependabot non tocca
- *   la policy;
- * - l'entry openspout vive solo mentre il lock è nel range affetto: se il
- *   fix arriva (>=5.16.1) o il pacchetto esce dal grafo, la entry va
- *   rimossa (#282).
+ *   non avvisa quando un ID ignorato non corrisponde più a nulla e
+ *   Dependabot non tocca la policy.
+ *
+ * Storia: l'entry PKSA-fzw3-cjhk-3239 (openspout, #281) è stata rimossa da
+ * #282 — openspout ha backportato il fix nella 4.33.1 (già nel lock) e il
+ * feed ha smesso di matchare il lock, lasciando l'entry muta. La policy oggi
+ * è vuota: qualunque futura entry deve nascere scoped e tracciata. Un
+ * check statico di "necessità" non è possibile senza interrogare il feed,
+ * quindi la ragion d'essere di ogni entry va rivalutata a mano alla sua
+ * issue di tracking.
  */
-test('the composer advisory ignores stay scoped, tracked and necessary', function () {
+test('the composer advisory ignores stay scoped and tracked', function () {
     $config = json_decode(
         (string) file_get_contents(base_path('composer.json')),
         true,
@@ -26,9 +31,7 @@ test('the composer advisory ignores stay scoped, tracked and necessary', functio
 
     expect($advisories)->not->toHaveKey('ignore');
 
-    $ignores = $advisories['ignore-id'] ?? [];
-
-    foreach ($ignores as $advisoryId => $reason) {
+    foreach ($advisories['ignore-id'] ?? [] as $advisoryId => $reason) {
         // La chiave deve essere un ID advisory, non un nome package: un
         // package dentro ignore-id è ignorato da Composer per TUTTE le
         // versioni e qualunque advisory (Auditor + IgnorePackageRule).
@@ -36,24 +39,4 @@ test('the composer advisory ignores stay scoped, tracked and necessary', functio
             ->and(is_string($reason))->toBeTrue()
             ->and(preg_match('/#\d+/', is_string($reason) ? $reason : ''))->toBe(1);
     }
-
-    if (! array_key_exists('PKSA-fzw3-cjhk-3239', $ignores)) {
-        return;
-    }
-
-    // La entry openspout (#281) ha senso solo mentre il lock porta una
-    // versione nel range affetto da GHSA-84qc-g7hh-cwgg (>=3.4.0,<=5.16.0):
-    // versione fixata o pacchetto sparito = ignore stale → rimuoverla (#282).
-    $lock = json_decode(
-        (string) file_get_contents(base_path('composer.lock')),
-        true,
-        flags: JSON_THROW_ON_ERROR,
-    );
-
-    $openspout = collect($lock['packages'] ?? [])
-        ->firstWhere('name', 'openspout/openspout');
-
-    expect($openspout)->not->toBeNull()
-        ->and(version_compare(mb_ltrim($openspout['version'] ?? '', 'v'), '5.16.1', '<'))
-        ->toBeTrue();
 });
