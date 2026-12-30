@@ -9,6 +9,7 @@ parameters:
     level: 5
     paths:
         - app/
+        - .github/scripts/
         - tests/
     ignoreErrors:
         # L'API di testing Livewire (authenticate, fetchEvents, getMountedAction,

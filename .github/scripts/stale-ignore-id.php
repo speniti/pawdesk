@@ -11,9 +11,9 @@ declare(strict_types=1);
  * con l'elenco.
  *
  * La ricerca è str_contains sul JSON raw: tollerante ai cambi di struttura
- * dell'output tra versioni di Composer.
+ * dell'output tra versioni di Composer (la chiave ignored-advisories è
+ * presente dalla serie 2.11 — CI installa composer:v2 latest).
  */
-
 $config = json_decode((string) file_get_contents('composer.json'), true, flags: JSON_THROW_ON_ERROR);
 $ignored = $config['config']['policy']['advisories']['ignore-id'] ?? [];
 
@@ -22,7 +22,16 @@ if ($ignored === []) {
     exit(0);
 }
 
-$auditJson = (string) shell_exec('composer audit --locked --format=json --no-interaction 2>/dev/null');
+exec('composer audit --locked --format=json --no-interaction 2>&1', $output, $exitCode);
+$auditJson = implode("\n", $output);
+
+if ($exitCode !== 0) {
+    // Reachability del feed o guasto DB: l'esito NON è determinabile —
+    // flaggare tutte le entry come stale sarebbe un falso allarme che
+    // suggerirebbe di cancellare policy valide (exit 2 ≠ stale).
+    echo "composer audit non eseguibile (exit $exitCode): esito stale non determinabile.\n";
+    exit(2);
+}
 
 $stale = array_keys(array_filter(
     $ignored,
@@ -31,7 +40,7 @@ $stale = array_keys(array_filter(
 ));
 
 if ($stale !== []) {
-    echo "Entry ignore-id stale (nessun advisory sul lock le matcha più): ".implode(', ', $stale)."\n";
+    echo 'Entry ignore-id stale (nessun advisory sul lock le matcha più): '.implode(', ', $stale)."\n";
     echo "Rimuovi le entry da composer.json o verifica la issue di tracking.\n";
     exit(1);
 }

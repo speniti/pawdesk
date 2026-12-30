@@ -26,6 +26,17 @@ function npmConstraintSatisfied(string $version, string $constraint): bool
 
         [$major, $minor, $patch] = array_map(intval(...), array_slice($v, 1));
 
+        // Semantica npm del caret: su 0.x blocca anche il minor (su 0.0.x
+        // il patch) — il major-blocco semplice sarebbe più largo del range
+        // reale e farebbe false-pass su un pin di sicurezza.
+        if ($floorMajor === 0) {
+            if ($floorMinor === 0) {
+                return $major === 0 && $minor === 0 && $patch >= $floorPatch;
+            }
+
+            return $major === 0 && $minor === $floorMinor && $patch >= $floorPatch;
+        }
+
         return $major === $floorMajor
             && ($minor > $floorMinor || ($minor === $floorMinor && $patch >= $floorPatch));
     }
