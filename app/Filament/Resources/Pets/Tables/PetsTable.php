@@ -75,7 +75,12 @@ class PetsTable
                     ->icon(Heroicon::OutlinedEllipsisVertical),
             ])
             ->toolbarActions([
-                BulkActionGroup::make([DeleteBulkAction::make()]),
+                // authorizeIndividualRecords (#299): same discipline as
+                // UsersTable and ServicesTable — the per-record
+                // PetPolicy::delete is enforced on top of the tenant-scoped
+                // table query instead of relying on the bulk-action-level
+                // fallback.
+                BulkActionGroup::make([DeleteBulkAction::make()->authorizeIndividualRecords()]),
             ])
             ->emptyStateHeading('Nessun animale trovato')
             ->emptyStateDescription('Prova a rimuovere i filtri oppure creane uno nuovo.')

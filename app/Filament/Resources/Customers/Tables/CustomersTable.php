@@ -71,7 +71,12 @@ class CustomersTable
                     ->icon(Heroicon::OutlinedEllipsisVertical),
             ])
             ->toolbarActions([
-                BulkActionGroup::make([DeleteBulkAction::make()]),
+                // authorizeIndividualRecords (#299): same discipline as
+                // UsersTable and ServicesTable — the per-record
+                // CustomerPolicy::delete is enforced on top of the
+                // tenant-scoped table query instead of relying on the
+                // bulk-action-level fallback.
+                BulkActionGroup::make([DeleteBulkAction::make()->authorizeIndividualRecords()]),
             ])
             ->emptyStateHeading('Nessun cliente trovato')
             ->emptyStateDescription('Prova a rimuovere i filtri oppure creane uno nuovo.')
