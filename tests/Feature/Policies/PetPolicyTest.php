@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Resources\Pets\Pages\CreatePet;
 use App\Filament\Resources\Pets\Pages\EditPet;
 use App\Filament\Resources\Pets\Pages\ListPets;
+use App\Filament\Resources\Pets\PetResource;
 use App\Models\Customer;
 use App\Models\Pet;
 use App\Models\Tenant;
@@ -129,6 +130,9 @@ test('a non-member gains no abilities on another tenant panel', function (User $
     expect($outsider->can('viewAny', Pet::class))->toBeFalse()
         ->and($outsider->can('create', Pet::class))->toBeFalse()
         ->and($outsider->can('deleteAny', Pet::class))->toBeFalse()
+        // Il percorso di superficie del bulk (non il Gate diretto): è qui
+        // che viveva il fallback "allow by accident" della #299.
+        ->and(PetResource::getDeleteAnyAuthorizationResponse()->denied())->toBeTrue()
         ->and($outsider->can('view', $this->pet))->toBeFalse()
         ->and($outsider->can('update', $this->pet))->toBeFalse()
         ->and($outsider->can('delete', $this->pet))->toBeFalse()

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Customers\Pages\CreateCustomer;
 use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
@@ -116,6 +117,9 @@ test('a non-member gains no abilities on another tenant panel', function (User $
     expect($outsider->can('viewAny', Customer::class))->toBeFalse()
         ->and($outsider->can('create', Customer::class))->toBeFalse()
         ->and($outsider->can('deleteAny', Customer::class))->toBeFalse()
+        // Il percorso di superficie del bulk (non il Gate diretto): è qui
+        // che viveva il fallback "allow by accident" della #299.
+        ->and(CustomerResource::getDeleteAnyAuthorizationResponse()->denied())->toBeTrue()
         ->and($outsider->can('view', $this->customer))->toBeFalse()
         ->and($outsider->can('update', $this->customer))->toBeFalse()
         ->and($outsider->can('delete', $this->customer))->toBeFalse()
