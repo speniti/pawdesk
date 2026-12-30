@@ -22,5 +22,8 @@
     "stylelint-config-tailwindcss": "^1",
     "tailwindcss": "^4",
     "vite": "^8"
+  },
+  "overrides": {
+    "glob": "^14.0.9"
   }
 }
