@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Customers\Tables;
 use App\Enums\PreferredChannel;
 use App\Filament\Resources\Customers\Actions\BookAppointment;
 use App\Filament\Resources\Customers\CustomerResource;
+use App\Support\DeletionImpact;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
@@ -19,6 +20,9 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Support\Collection;
+use Illuminate\Support\LazyCollection;
 
 class CustomersTable
 {
@@ -76,7 +80,13 @@ class CustomersTable
                 // CustomerPolicy::delete is enforced on top of the
                 // tenant-scoped table query instead of relying on the
                 // bulk-action-level fallback.
-                BulkActionGroup::make([DeleteBulkAction::make()->authorizeIndividualRecords()]),
+                BulkActionGroup::make([
+                    DeleteBulkAction::make()
+                        ->authorizeIndividualRecords()
+                        // L'avviso informativo della #306: quante selezioni
+                        // portano animali o storico che la cascata eliminerà.
+                        ->modalDescription(fn (EloquentCollection|Collection|LazyCollection $records): ?string => DeletionImpact::customerBulkMessage($records)),
+                ]),
             ])
             ->emptyStateHeading('Nessun cliente trovato')
             ->emptyStateDescription('Prova a rimuovere i filtri oppure creane uno nuovo.')

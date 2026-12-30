@@ -8,6 +8,7 @@ use App\Enums\Coat;
 use App\Enums\Size;
 use App\Enums\Species;
 use App\Filament\Resources\Pets\PetResource;
+use App\Support\DeletionImpact;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
@@ -18,6 +19,9 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Support\Collection;
+use Illuminate\Support\LazyCollection;
 
 class PetsTable
 {
@@ -80,7 +84,13 @@ class PetsTable
                 // PetPolicy::delete is enforced on top of the tenant-scoped
                 // table query instead of relying on the bulk-action-level
                 // fallback.
-                BulkActionGroup::make([DeleteBulkAction::make()->authorizeIndividualRecords()]),
+                BulkActionGroup::make([
+                    DeleteBulkAction::make()
+                        ->authorizeIndividualRecords()
+                        // L'avviso informativo della #306: quante selezioni
+                        // portano appuntamenti o trattamenti nel loro storico.
+                        ->modalDescription(fn (EloquentCollection|Collection|LazyCollection $records): ?string => DeletionImpact::petBulkMessage($records)),
+                ]),
             ])
             ->emptyStateHeading('Nessun animale trovato')
             ->emptyStateDescription('Prova a rimuovere i filtri oppure creane uno nuovo.')

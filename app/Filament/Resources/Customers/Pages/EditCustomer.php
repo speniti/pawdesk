@@ -7,6 +7,8 @@ namespace App\Filament\Resources\Customers\Pages;
 use App\Filament\Resources\Customers\Actions\Communication;
 use App\Filament\Resources\Customers\Actions\SendPrivacyPolicy;
 use App\Filament\Resources\Customers\CustomerResource;
+use App\Models\Customer;
+use App\Support\DeletionImpact;
 use App\Support\PhoneNumber;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
@@ -28,7 +30,11 @@ class EditCustomer extends EditRecord
             ActionGroup::make([
                 SendPrivacyPolicy::make(),
                 Communication::make(),
-                DeleteAction::make(),
+                // L'avviso informativo della #306: il operatore vede la
+                // cascata (animali, appuntamenti, trattamenti) prima di
+                // confermare — niente blocco, diritto all'oblio GDPR.
+                DeleteAction::make()
+                    ->modalDescription(fn (Customer $record): ?string => DeletionImpact::customerMessage($record)),
             ])
                 ->label('Altre Azioni')
                 ->hiddenLabel()
