@@ -36,11 +36,15 @@ test('the scheduled security audit fails on stale composer ignore-id entries', f
     // dedicato: il workflow lo invoca, il guard pina il collegamento.
     expect(preg_match('/Ignore-Id Stale Detector/m', $workflow))->toBe(1)
         ->and(preg_match('/php \.github\/scripts\/stale-ignore-id\.php/m', $workflow))->toBe(1)
+        // N3: la presenza di «Composer Audit» è pinnata prima del confronto
+        // d'ordine — senza il preg, uno step rinominato/rimosso renderebbe
+        // il guard vacuo (int > false è true in PHP 8).
+        ->and(preg_match('/Composer Audit/m', $workflow))->toBe(1)
         // L'ordine dei step è ciò che rende irraggiungibile il mislabeling
         // «stale» per un feed giù: il Composer Audit fallisce PRIMA che il
         // detector registri la sua callback.
-        ->and(strpos($workflow, 'Ignore-Id Stale Detector'))
-        ->toBeGreaterThan(strpos($workflow, 'Composer Audit'));
+        ->and(mb_strpos($workflow, 'Ignore-Id Stale Detector'))
+        ->toBeGreaterThan(mb_strpos($workflow, 'Composer Audit'));
 
     $detector = file_get_contents(base_path('.github/scripts/stale-ignore-id.php'));
     expect($detector)->toBeString()

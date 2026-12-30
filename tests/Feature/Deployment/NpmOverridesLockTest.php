@@ -31,7 +31,8 @@ function npmConstraintSatisfied(string $version, string $constraint): bool
         // reale e farebbe false-pass su un pin di sicurezza.
         if ($floorMajor === 0) {
             if ($floorMinor === 0) {
-                return $major === 0 && $minor === 0 && $patch >= $floorPatch;
+                // npm: ^0.0.3 ammette ESATTAMENTE 0.0.3 (nessun patch oltre).
+                return $major === 0 && $minor === 0 && $patch === $floorPatch;
             }
 
             return $major === 0 && $minor === $floorMinor && $patch >= $floorPatch;
@@ -47,6 +48,14 @@ function npmConstraintSatisfied(string $version, string $constraint): bool
 
     return false;
 }
+
+test('the 0.0.x caret floor admits exactly the pinned patch (npm semantics)', function (string $version, bool $expected) {
+    expect(npmConstraintSatisfied($version, '^0.0.3'))->toBe($expected);
+})->with([
+    'esatto 0.0.3' => ['0.0.3', true],
+    'patch successivo 0.0.4' => ['0.0.4', false],
+    'minor successivo 0.1.0' => ['0.1.0', false],
+]);
 
 test('every npm override is respected by the lock at its forced floor', function () {
     $packageJson = json_decode(

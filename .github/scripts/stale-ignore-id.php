@@ -30,6 +30,7 @@ if ($exitCode !== 0) {
     // flaggare tutte le entry come stale sarebbe un falso allarme che
     // suggerirebbe di cancellare policy valide (exit 2 ≠ stale).
     echo "composer audit non eseguibile (exit $exitCode): esito stale non determinabile.\n";
+    echo implode("\n", $output)."\n";
     exit(2);
 }
 
