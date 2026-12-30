@@ -33,7 +33,7 @@ class DeletionImpact
         }
 
         return trans_choice(
-            '1 cliente selezionato ha animali o storico collegato: verrà eliminato insieme a tutto lo storico.|:count clienti selezionati hanno animali o storico collegati: verranno eliminati insieme a tutto lo storico.',
+            ':count cliente selezionato ha animali o storico collegato: verrà eliminato insieme a tutto lo storico.|:count clienti selezionati hanno animali o storico collegati: verranno eliminati insieme a tutto lo storico.',
             $carrying->count(),
         );
     }
@@ -44,7 +44,7 @@ class DeletionImpact
             self::unit($customer->pets()->count(), 'animale', 'animali'),
             self::unit($customer->appointments()->count(), 'appuntamento', 'appuntamenti'),
             self::unit($customer->treatments()->count(), 'trattamento', 'trattamenti'),
-        ], static fn (string $part): bool => ! str_starts_with($part, '0 '));
+        ]);
 
         if ($parts === []) {
             return null;
@@ -69,7 +69,7 @@ class DeletionImpact
         }
 
         return trans_choice(
-            '1 animale selezionato ha appuntamenti o trattamenti nel suo storico: verrà eliminato insieme a tutto lo storico.|:count animali selezionati hanno appuntamenti o trattamenti nel loro storico: verranno eliminati insieme a tutto lo storico.',
+            ':count animale selezionato ha appuntamenti o trattamenti nel suo storico: verrà eliminato insieme a tutto lo storico.|:count animali selezionati hanno appuntamenti o trattamenti nel loro storico: verranno eliminati insieme a tutto lo storico.',
             $carrying->count(),
         );
     }
@@ -79,7 +79,7 @@ class DeletionImpact
         $parts = array_filter([
             self::unit($pet->appointments()->count(), 'appuntamento', 'appuntamenti'),
             self::unit($pet->treatments()->count(), 'trattamento', 'trattamenti'),
-        ], static fn (string $part): bool => ! str_starts_with($part, '0 '));
+        ]);
 
         if ($parts === []) {
             return null;
@@ -120,8 +120,14 @@ class DeletionImpact
         return implode(', ', $parts).' e '.$last;
     }
 
-    private static function unit(int $count, string $singular, string $plural): string
+    private static function unit(int $count, string $singular, string $plural): ?string
     {
+        // null per il conteggio a zero: la voce scompare dal messaggio senza
+        // che il filtro debba conoscere il formato della stringa formattata.
+        if ($count === 0) {
+            return null;
+        }
+
         return $count.' '.($count === 1 ? $singular : $plural);
     }
 }

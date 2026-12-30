@@ -10,6 +10,7 @@ use App\Models\Pet;
 use App\Models\Tenant;
 use App\Models\Treatment;
 use App\Models\User;
+use App\Support\DeletionImpact;
 use Livewire\Livewire;
 
 use function Pest\Laravel\assertDatabaseMissing;
@@ -128,10 +129,28 @@ test('the customers bulk delete modal stays silent when nothing is connected', f
     $page = Livewire::test(ListCustomers::class);
     $page->mountTableBulkAction('delete', [$first, $second]);
 
-    // Il null ripiega sulla conferma default del vendor: il caso pulito è
-    // l'assenza dell'avviso, non il null letterale (come nel #244).
     // Il null della closure ripiega sulla conferma default del vendor: il
     // caso pulito è l'assenza dell'avviso, non il null letterale (come
     // nel #244).
     expect($page->instance()->getMountedTableBulkAction()?->getModalDescription())->toBe('Sei sicuro di volerlo fare?');
+});
+
+test('the message omits zero counts and joins the remaining ones with e', function () {
+    // Combinazione parziale (2 animali + 1 appuntamento, 0 trattamenti): pinna
+    // il ramo dei null in unit() e il join a due elementi «X e Y».
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id, 'first_name' => 'Anna', 'last_name' => 'Bianchi']);
+
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+
+    Appointment::factory()->forTenant($this->tenant)->create([
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+    ]);
+
+    expect(DeletionImpact::customerMessage($customer))
+        ->toContain('1 animale e 1 appuntamento')
+        ->not->toContain('trattament')
+        ->and(DeletionImpact::petMessage($pet))
+        ->toContain('1 appuntamento')
+        ->not->toContain('trattament');
 });
