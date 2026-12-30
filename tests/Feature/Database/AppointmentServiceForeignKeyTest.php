@@ -1,0 +1,88 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Appointment;
+use App\Models\Service;
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Database\QueryException;
+
+use function Pest\Laravel\assertDatabaseHas;
+use function Pest\Laravel\assertDatabaseMissing;
+
+/**
+ * Backstop DB alla delete guard dei servizi (#244, #246): il pivot
+ * `appointment_service.service_id` era `cascadeOnDelete`, quindi tinker o
+ * `Service::query()->delete()` — il query builder bypassa anche i model
+ * events — avrebbero distrutto in silenzio `applied_price`/`duration_minutes`
+ * dello storico: dati che alimentano il Fatturato. Con RESTRICT la garanzia
+ * sta nel database, non nella disciplina del codice applicativo.
+ *
+ * Il pin gira su SQLite (production e test condividono il driver): le FK
+ * sono attive per contratto config (SqlitePragmasTest). Su MySQL/Postgres la
+ * migration produce il medesimo RESTRICT.
+ */
+beforeEach(function () {
+    $this->tenant = Tenant::factory()->create();
+    $this->admin = User::factory()->admin()->forTenant($this->tenant)->create();
+
+    $this->service = Service::factory()->create(['tenant_id' => $this->tenant->id]);
+
+    $appointment = Appointment::factory()->forTenant($this->tenant)->create();
+
+    $appointment->services()->attach($this->service->id, [
+        'applied_price' => 3000,
+        'duration_minutes' => 30,
+    ]);
+
+    // Catturato prima di qualunque delete: col cascade attivo la pivot se ne
+    // andrebbe con il servizio e la relationship lazy-load tornerebbe vuota.
+    $this->appointmentId = $appointment->id;
+});
+
+test('query builder delete of a service with history is rejected and keeps the pivot', function () {
+    // Il query builder bypassa model events e policy: è esattamente il
+    // percorso che la guard #244 non può coprire.
+    expect(fn () => Service::query()->whereKey($this->service->id)->delete())
+        ->toThrow(QueryException::class);
+
+    expect(Service::query()->whereKey($this->service->id)->exists())->toBeTrue();
+
+    assertDatabaseHas('appointment_service', [
+        'service_id' => $this->service->id,
+        'applied_price' => 3000,
+        'duration_minutes' => 30,
+    ]);
+});
+
+test('model delete of a service with history is rejected and keeps the pivot', function () {
+    expect(fn () => $this->service->delete())
+        ->toThrow(QueryException::class);
+
+    expect(Service::query()->whereKey($this->service->id)->exists())->toBeTrue();
+
+    assertDatabaseHas('appointment_service', [
+        'service_id' => $this->service->id,
+        'applied_price' => 3000,
+        'duration_minutes' => 30,
+    ]);
+});
+
+test('the fk restriction is reversible back to cascade', function () {
+    // down() ripristina il comportamento pre-#246: senza storico-vincolo il
+    // delete del servizio riesce e il cascade porta via la riga pivot.
+    $this->artisan('migrate:rollback', [
+        '--path' => database_path('migrations/2026_12_30_095158_restrict_service_deletion_on_appointment_service_table.php'),
+        '--realpath' => true,
+    ])->assertSuccessful();
+
+    $this->service->delete();
+
+    expect(Service::query()->whereKey($this->service->id)->exists())->toBeFalse()
+        ->and(Appointment::query()->whereKey($this->appointmentId)->exists())->toBeTrue();
+
+    assertDatabaseMissing('appointment_service', ['service_id' => $this->service->id]);
+
+    $this->artisan('migrate')->assertSuccessful();
+});
