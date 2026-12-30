@@ -18,8 +18,9 @@ use function Pest\Laravel\assertDatabaseHas;
  * Delete guard sui servizi con storico (#244): dal #246 la FK
  * `appointment_service.service_id` è in RESTRICT a livello database, ma qui
  * si protegge l'esperienza dell'operatore — senza la guard vedrebbe un
- * errore generico invece della spiegazione, e il bulk eliminerebbe invece
- * di saltare i servizi con storico. Stessa disciplina di
+ * errore generico invece della spiegazione, e il bulk fallirebbe a metà
+ * iterazione con un errore generico invece di saltare i servizi con
+ * storico ed eliminare il resto. Stessa disciplina di
  * UsersTable::removeUser(): transazione + lock, fallimento per-record nel
  * bulk, spiegazione all'operatore invece della distruzione silenziosa.
  */
