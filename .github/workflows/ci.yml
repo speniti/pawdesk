@@ -29,6 +29,12 @@ jobs:
       - name: Composer Install
         run: composer install -q --no-interaction --optimize-autoloader --no-progress --audit
 
+      # Il --audit dell'install è fail-open su errore di rete verso il feed
+      # (#292, riprodotto su Composer 2.11.4): l'audit esplicito --locked è
+      # fail-loud anche con il feed irraggiungibile.
+      - name: Composer Audit Locked
+        run: composer audit --locked --no-interaction
+
       - name: Composer Outdated
         continue-on-error: true
         run: composer outdated --direct --strict
@@ -48,6 +54,10 @@ jobs:
       - name: NPM Install
         run: npm ci
 
+      # npm audit resta prod-only per PR (#292, ruling 30/12/2026): gli
+      # advisory dev-only rosserebbero ogni PR aperta (3 su minimatch a
+      # dicembre). Il full audit (anche dev) gira nel security-audit.yml
+      # schedulato, fail-loud 1×/settimana.
       - name: NPM Audit
         run: npm audit --omit=dev
 

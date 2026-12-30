@@ -1,0 +1,74 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Il workflow schedulato è l'unica rete per gli audit fuori dal perimetro
+ * per-PR (#292): non gira su pull_request, quindi nessuna CI lo esercita —
+ * questo guard è l'unico modo per pinnare il suo contenuto.
+ *
+ * La ruling del 30/12/2026: il job npm di ci.yml resta prod-only
+ * («--omit=dev» — gli advisory dev-only rosserebbero ogni PR aperta: 3 su
+ * minimatch a dicembre) mentre il FULL audit (anche dev) gira qui,
+ * fail-loud 1×/settimana. Il job composer ospita anche il rilevatore di
+ * entry ignore-id stale (#292): Composer non avvisa quando un ID ignorato
+ * non matcha più nessun advisory sul lock.
+ */
+test('the scheduled security audit runs the full npm audit including dev dependencies', function () {
+    $workflow = file_get_contents(base_path('.github/workflows/security-audit.yml'));
+    expect($workflow)->toBeString();
+
+    // Job npm dedicato con l'audit completo del lock (dev incluso): senza
+    // «--omit=dev», che resta il perimetro del job per-PR in ci.yml.
+    expect(preg_match('/^  npm-audit:\s*$/m', $workflow))->toBe(1)
+        ->and(preg_match('/npm audit --package-lock-only/m', $workflow))->toBe(1)
+        ->and($workflow)->not->toContain('--omit=dev');
+});
+
+test('the scheduled security audit fails on stale composer ignore-id entries', function () {
+    $workflow = file_get_contents(base_path('.github/workflows/security-audit.yml'));
+    expect($workflow)->toBeString();
+
+    // Rilevatore stale (#292): se config.policy.advisories.ignore-id non è
+    // vuoto, ogni ID deve comparire nell'output JSON di composer audit (gli
+    // advisory ignorati perché ancora matchanti il lock); un ID assente è
+    // una entry muta → exit 1 con l'elenco. La logica vive nello script
+    // dedicato: il workflow lo invoca, il guard pina il collegamento.
+    expect(preg_match('/Ignore-Id Stale Detector/m', $workflow))->toBe(1)
+        ->and(preg_match('/php \.github\/scripts\/stale-ignore-id\.php/m', $workflow))->toBe(1)
+        // N3: la presenza di «Composer Audit» è pinnata prima del confronto
+        // d'ordine — senza il preg, uno step rinominato/rimosso renderebbe
+        // il guard vacuo (int > false è true in PHP 8).
+        ->and(preg_match('/Composer Audit/m', $workflow))->toBe(1)
+        // L'ordine dei step è ciò che rende irraggiungibile il mislabeling
+        // «stale» per un feed giù: il Composer Audit fallisce PRIMA che il
+        // detector registri la sua callback.
+        ->and(mb_strpos($workflow, 'Ignore-Id Stale Detector'))
+        ->toBeGreaterThan(mb_strpos($workflow, 'Composer Audit'));
+
+    $detector = file_get_contents(base_path('.github/scripts/stale-ignore-id.php'));
+    expect($detector)->toBeString()
+        ->and(preg_match('/composer audit --locked --format=json --no-interaction/m', $detector))->toBe(1)
+        ->and(preg_match('/ignore-id/m', $detector))->toBe(1)
+        ->and(preg_match('/exit\(1\)/m', $detector))->toBe(1);
+});
+
+test('the per-pr ci composer job has the explicit fail-loud locked audit', function () {
+    $ci = file_get_contents(base_path('.github/workflows/ci.yml'));
+    expect($ci)->toBeString();
+
+    // composer install --audit è fail-open su errore di rete verso il feed
+    // (exit 0 riprodotto su Composer 2.11.4): l'audit esplicito --locked è
+    // fail-loud anche con il feed irraggiungibile.
+    expect(preg_match('/composer audit --locked --no-interaction/m', $ci))->toBe(1);
+});
+
+test('the per-pr ci npm job stays prod-only by ruling', function () {
+    $ci = file_get_contents(base_path('.github/workflows/ci.yml'));
+    expect($ci)->toBeString();
+
+    // Ruling #292: gli advisory dev-only non rossano le PR (il full audit
+    // è nel workflow schedulato). Il full audit NON deve filtrare in ci.yml.
+    expect(preg_match('/npm audit --omit=dev/m', $ci))->toBe(1)
+        ->and($ci)->not->toContain('--package-lock-only');
+});
