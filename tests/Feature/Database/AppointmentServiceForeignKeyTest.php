@@ -43,9 +43,12 @@ beforeEach(function () {
 
 test('query builder delete of a service with history is rejected and keeps the pivot', function () {
     // Il query builder bypassa model events e policy: è esattamente il
-    // percorso che la guard #244 non può coprire.
+    // percorso che la guard #244 non può coprire. Il messaggio è pinnato
+    // per rendere il test autosufficiente: un vincolo rotto per altro motivo
+    // (es. FK malformata durante il rebuild) non darebbe falso verde.
     expect(fn () => Service::query()->whereKey($this->service->id)->delete())
-        ->toThrow(QueryException::class);
+        ->toThrow(fn (QueryException $e) => expect($e->getPrevious()->getMessage())
+            ->toContain('FOREIGN KEY constraint failed'));
 
     expect(Service::query()->whereKey($this->service->id)->exists())->toBeTrue();
 
@@ -58,7 +61,8 @@ test('query builder delete of a service with history is rejected and keeps the p
 
 test('model delete of a service with history is rejected and keeps the pivot', function () {
     expect(fn () => $this->service->delete())
-        ->toThrow(QueryException::class);
+        ->toThrow(fn (QueryException $e) => expect($e->getPrevious()->getMessage())
+            ->toContain('FOREIGN KEY constraint failed'));
 
     expect(Service::query()->whereKey($this->service->id)->exists())->toBeTrue();
 

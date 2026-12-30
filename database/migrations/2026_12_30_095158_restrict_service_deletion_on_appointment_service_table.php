@@ -19,6 +19,18 @@ use Illuminate\Support\Facades\Schema;
  * (verificato dal security review di #244). Se un domani l'account deletion
  * dovesse rimuovere servizi con storico, dovrà eliminarne prima e
  * esplicitamente le dipendenze: il vincolo resta.
+ *
+ * Su SQLite (driver di produzione) Laravel 13 esegue il rebuild della
+ * tabella con un singolo `alter` (`SQLiteGrammar::compileAlter`): copia le
+ * righe in una tabella temporanea e la rinomina, senza toccare colonne né
+ * indici. Il drop e la ricreazione della FK stanno nella STESSA closure
+ * perché su SQLite la migration non gira in transazione: un solo rebuild
+ * invece di due, con una sola finestra di esposizione (consueta per ogni
+ * alter migration SQLite; stesso pattern già accettato in-repo col
+ * dropColumn di DropMarketingConsentFromCustomers, e su centinaia di righe
+ * dura millisecondi). Se un domani l'account deletion dovesse rimuovere
+ * servizi con storico, dovrà eliminarne prima e esplicitamente le
+ * dipendenze: il vincolo resta.
  */
 return new class extends Migration
 {
@@ -26,9 +38,6 @@ return new class extends Migration
     {
         Schema::table('appointment_service', static function (Blueprint $table): void {
             $table->dropForeign(['service_id']);
-        });
-
-        Schema::table('appointment_service', static function (Blueprint $table): void {
             $table->foreign('service_id')->references('id')->on('services')->cascadeOnDelete();
         });
     }
@@ -37,9 +46,6 @@ return new class extends Migration
     {
         Schema::table('appointment_service', static function (Blueprint $table): void {
             $table->dropForeign(['service_id']);
-        });
-
-        Schema::table('appointment_service', static function (Blueprint $table): void {
             $table->foreign('service_id')->references('id')->on('services')->restrictOnDelete();
         });
     }
