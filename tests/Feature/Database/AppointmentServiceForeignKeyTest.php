@@ -47,12 +47,24 @@ test('the pivot pins cascade on appointment_id and restrict on service_id at the
     // suite verde mentre in produzione la cascade pivot→appointments
     // sparirebbe, lasciando righe pivot orfane a ogni delete di
     // appuntamento (storico staccato dal suo appuntamento).
-    $fks = collect(DB::select("select \"from\", on_delete from pragma_foreign_key_list('appointment_service')"));
+    //
+    // #303: il pin copre anche la TABELLA referenziata — il mutante
+    // `appointment_id` → `constrained('pets')` non tocca on_delete e senza
+    // il campo table scapperebbe a questo test e a tutti gli altri. Colonna
+    // `to` e ordine righe pinnati con toEqualCanonicalizing (l'ordine segue
+    // il DDL e un futuro rebuild potrebbe invertirlo senza cambiamento
+    // comportamentale).
+    $fks = collect(DB::select("select \"from\", \"to\", \"table\", on_delete from pragma_foreign_key_list('appointment_service')"));
 
-    // toEqual e non toBe: pragma_foreign_key_list elenca le FK in un ordine
-    // proprio (service_id prima), irrilevante per la proprietà pinnata.
-    expect($fks->pluck('on_delete', 'from')->all())
-        ->toEqual(['appointment_id' => 'CASCADE', 'service_id' => 'RESTRICT']);
+    expect($fks->map(static fn (stdClass $fk): array => [
+        'from' => $fk->from,
+        'references_table' => $fk->table,
+        'references_column' => $fk->to,
+        'on_delete' => $fk->on_delete,
+    ])->all())->toEqualCanonicalizing([
+        ['from' => 'service_id', 'references_table' => 'services', 'references_column' => 'id', 'on_delete' => 'RESTRICT'],
+        ['from' => 'appointment_id', 'references_table' => 'appointments', 'references_column' => 'id', 'on_delete' => 'CASCADE'],
+    ]);
 });
 
 test('query builder delete of a service with history is rejected and keeps the pivot', function () {

@@ -10,6 +10,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Support\ServiceDeletionGuard;
 use Filament\Notifications\Notification;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 use function Pest\Laravel\assertDatabaseHas;
@@ -198,4 +199,50 @@ test('the blocked message names the appointment count and the archive way out', 
         ->toBe('Ha 1 appuntamento nello storico: eliminarlo cancellerebbe i prezzi e le durate registrati. Archivialo per toglierlo dalla prenotazione.')
         ->and(ServiceDeletionGuard::blockedMessage(2))
         ->toBe('Ha 2 appuntamenti nello storico: eliminarlo cancellerebbe i prezzi e le durate registrati. Archivialo per toglierlo dalla prenotazione.');
+});
+
+test('the race message explains the database block and the retry', function () {
+    expect(ServiceDeletionGuard::raceMessage())
+        ->toBe('Il servizio ha preso appuntamenti nel frattempo: l\'eliminazione è stata bloccata a livello database. Ricarica la pagina per riprovare.');
+});
+
+test('a booking landing between the count and the delete is announced, not thrown', function () {
+    // La race della #303: una prenotazione atterra tra il count della guard
+    // e la delete — il restrict DB (#246) blocca la cancellazione e prima
+    // del fix l'operatore vedeva l'errore generico Filament invece della
+    // spiegazione. L'hook simula il booking a metà transazione: quando il
+    // database sta per eseguire la delete del servizio, la pivot si riempie.
+    $service = Service::factory()->create(['tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // La Connection non espone la deregistrazione del hook: il flag locale
+    // garantisce che il booking atterri una volta sola.
+    $bookingLanded = false;
+
+    DB::connection()->beforeExecuting(function (string $query) use ($service, &$bookingLanded): void {
+        if ($bookingLanded || ! str_contains($query, 'delete from "services"')) {
+            return;
+        }
+
+        $bookingLanded = true;
+
+        $appointment = Appointment::factory()->forTenant($this->tenant)->create();
+        $appointment->services()->attach($service->id, [
+            'applied_price' => 2000,
+            'duration_minutes' => 20,
+        ]);
+    });
+
+    Livewire::test(EditService::class, ['record' => $service->id])
+        ->callAction('delete')
+        ->assertNotified(Notification::make()
+            ->title('Il servizio ha preso appuntamenti nel frattempo')
+            ->body(ServiceDeletionGuard::raceMessage())
+            ->danger());
+
+    // Nel mondo reale il booking arriva da una connessione propria e resta;
+    // nel test intra-transazione è rollato back col blocco — l'asserzione
+    // che conta è che il servizio SOPRAVVIVE e l'operatore viene informato.
+    expect(Service::query()->whereKey($service->id)->exists())->toBeTrue();
 });
