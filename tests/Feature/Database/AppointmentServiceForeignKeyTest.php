@@ -5,8 +5,8 @@ declare(strict_types=1);
 use App\Models\Appointment;
 use App\Models\Service;
 use App\Models\Tenant;
-use App\Models\User;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 
 use function Pest\Laravel\assertDatabaseHas;
 use function Pest\Laravel\assertDatabaseMissing;
@@ -25,7 +25,6 @@ use function Pest\Laravel\assertDatabaseMissing;
  */
 beforeEach(function () {
     $this->tenant = Tenant::factory()->create();
-    $this->admin = User::factory()->admin()->forTenant($this->tenant)->create();
 
     $this->service = Service::factory()->create(['tenant_id' => $this->tenant->id]);
 
@@ -39,6 +38,21 @@ beforeEach(function () {
     // Catturato prima di qualunque delete: col cascade attivo la pivot se ne
     // andrebbe con il servizio e la relationship lazy-load tornerebbe vuota.
     $this->appointmentId = $appointment->id;
+});
+
+test('the pivot pins cascade on appointment_id and restrict on service_id at the schema level', function () {
+    // Pin a livello schema delle ENTRAMBE le FK del pivot: i test di
+    // comportamento coprono solo service_id — un refuso realistico come
+    // dropForeign(['appointment_id']) nella migration lascerebbe l'intera
+    // suite verde mentre in produzione la cascade pivot→appointments
+    // sparirebbe, lasciando righe pivot orfane a ogni delete di
+    // appuntamento (storico staccato dal suo appuntamento).
+    $fks = collect(DB::select("select \"from\", on_delete from pragma_foreign_key_list('appointment_service')"));
+
+    // toEqual e non toBe: pragma_foreign_key_list elenca le FK in un ordine
+    // proprio (service_id prima), irrilevante per la proprietà pinnata.
+    expect($fks->pluck('on_delete', 'from')->all())
+        ->toEqual(['appointment_id' => 'CASCADE', 'service_id' => 'RESTRICT']);
 });
 
 test('query builder delete of a service with history is rejected and keeps the pivot', function () {

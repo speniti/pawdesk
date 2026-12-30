@@ -15,9 +15,11 @@ use Livewire\Livewire;
 use function Pest\Laravel\assertDatabaseHas;
 
 /**
- * Delete guard sui servizi con storico (#244): il pivot `appointment_service`
- * è in cascadeOnDelete, quindi un servizio eliminato porterebbe via i prezzi
- * e le durate registrati di ogni appuntamento passato. Stessa disciplina di
+ * Delete guard sui servizi con storico (#244): dal #246 la FK
+ * `appointment_service.service_id` è in RESTRICT a livello database, ma qui
+ * si protegge l'esperienza dell'operatore — senza la guard vedrebbe un
+ * errore generico invece della spiegazione, e il bulk eliminerebbe invece
+ * di saltare i servizi con storico. Stessa disciplina di
  * UsersTable::removeUser(): transazione + lock, fallimento per-record nel
  * bulk, spiegazione all'operatore invece della distruzione silenziosa.
  */
