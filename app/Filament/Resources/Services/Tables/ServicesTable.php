@@ -103,7 +103,17 @@ class ServicesTable
                 // appointment history: the modal announces the skipped ones
                 // upfront, the failure notification summarizes them after.
                 BulkActionGroup::make([
+                    // authorizeIndividualRecords (#247): same discipline as
+                    // UsersTable — the per-record ServicePolicy::delete is
+                    // enforced on top of the tenant-scoped table query
+                    // instead of relying on the bulk-action-level fallback.
+                    // Consequence: $records in modalDescription (resolved
+                    // via getIndividuallyAuthorizedSelectedRecords) is the
+                    // AUTHORIZED subset, so the guard's skip announcement
+                    // counts only records the user may delete — the modal
+                    // evaluates the policy a second time by design.
                     DeleteBulkAction::make()
+                        ->authorizeIndividualRecords()
                         ->modalDescription(function (EloquentCollection|Collection|LazyCollection $records): ?string {
                             $guardedCount = $records
                                 ->filter(fn (Service $record): bool => ServiceDeletionGuard::hasAppointmentHistory($record))
