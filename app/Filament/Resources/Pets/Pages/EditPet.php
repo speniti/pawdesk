@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Pets\Pages;
 
 use App\Filament\Resources\Pets\PetResource;
+use App\Models\Pet;
+use App\Support\DeletionImpact;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
@@ -23,7 +25,9 @@ class EditPet extends EditRecord
     {
         return [
             ActionGroup::make([
-                DeleteAction::make(),
+                // L'avviso informativo della #306 (vedi EditCustomer).
+                DeleteAction::make()
+                    ->modalDescription(fn (Pet $record): ?string => DeletionImpact::petMessage($record)),
             ])
                 ->label('Altre Azioni')
                 ->hiddenLabel()
