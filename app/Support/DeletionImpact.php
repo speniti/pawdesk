@@ -40,11 +40,14 @@ class DeletionImpact
 
     public static function customerMessage(Customer $customer): ?string
     {
-        $parts = array_filter([
+        // array_values dopo il filtro: array_filter preserva le chiavi e
+        // phrase() indicizza da 0 — senza reindex un primo count a zero
+        // produrrebbe un access su chiave inesistente.
+        $parts = array_values(array_filter([
             self::unit($customer->pets()->count(), 'animale', 'animali'),
             self::unit($customer->appointments()->count(), 'appuntamento', 'appuntamenti'),
             self::unit($customer->treatments()->count(), 'trattamento', 'trattamenti'),
-        ]);
+        ]));
 
         if ($parts === []) {
             return null;
@@ -76,10 +79,10 @@ class DeletionImpact
 
     public static function petMessage(Pet $pet): ?string
     {
-        $parts = array_filter([
+        $parts = array_values(array_filter([
             self::unit($pet->appointments()->count(), 'appuntamento', 'appuntamenti'),
             self::unit($pet->treatments()->count(), 'trattamento', 'trattamenti'),
-        ]);
+        ]));
 
         if ($parts === []) {
             return null;
