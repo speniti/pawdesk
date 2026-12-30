@@ -74,6 +74,18 @@ final class ServiceDeletionGuard
     }
 
     /**
+     * The TOCTOU landing between the count and the delete (#303) cannot be
+     * prevented — the guard is a check, the RESTRICT constraint is the
+     * enforceable decision — but its failure is explained, not thrown
+     * through as the generic Filament error. The record survives via
+     * transaction rollback.
+     */
+    public static function raceMessage(): string
+    {
+        return 'Il servizio ha preso appuntamenti nel frattempo: l\'eliminazione è stata bloccata a livello database. Ricarica la pagina per riprovare.';
+    }
+
+    /**
      * The complete number of appointments referencing the service, global
      * scopes off — see the class docblock.
      */

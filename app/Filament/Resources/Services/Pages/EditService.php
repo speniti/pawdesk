@@ -12,6 +12,7 @@ use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\QueryException;
 
 class EditService extends EditRecord
 {
@@ -38,13 +39,28 @@ class EditService extends EditRecord
                             : null;
                     })
                     ->using(function (Service $record): bool {
-                        return ServiceDeletionGuard::delete($record, function (int $appointmentCount): void {
+                        try {
+                            return ServiceDeletionGuard::delete($record, function (int $appointmentCount): void {
+                                Notification::make()
+                                    ->title('Servizio con appuntamenti nello storico')
+                                    ->body(ServiceDeletionGuard::blockedMessage($appointmentCount))
+                                    ->danger()
+                                    ->send();
+                            });
+                        } catch (QueryException $exception) {
+                            // La race della #303: una prenotazione è atterrata
+                            // tra il count della guard e la delete — il restrict
+                            // del database (#246) ha bloccato la cancellazione.
+                            // Il rollback preserva sia il servizio sia la
+                            // prenotazione; l'operatore riceve la spiegazione.
                             Notification::make()
-                                ->title('Servizio con appuntamenti nello storico')
-                                ->body(ServiceDeletionGuard::blockedMessage($appointmentCount))
+                                ->title('Il servizio ha preso appuntamenti nel frattempo')
+                                ->body(ServiceDeletionGuard::raceMessage())
                                 ->danger()
                                 ->send();
-                        });
+
+                            return false;
+                        }
                     }),
             ])
                 ->label('Altre Azioni')
