@@ -2,13 +2,13 @@
 
 Tutte le modifiche notevoli al progetto sono documentate in questo file.
 
-## v1.0.0 — 2026-12-30
+## v1.0.0 - 2026-12-30
 
 Prima release ufficiale di PawDesk — sistema di gestione per saloni di toelettatura (Laravel 13 + Filament 5, multi-tenant).
 
 Otto mesi di sviluppo (maggio–dicembre 2026, 125 commit, 121 pull request): anagrafiche clienti/pet, calendario appuntamenti con slot, trattamenti automatici, fatturato, notifiche SMS/email per tenant, MFA TOTP, guardie GDPR e snapshot notturni crittografati. In produzione su Dokploy.
 
-## 🚀 New Features
+### 🚀 New Features
 
 - #37 Customer CRUD resource with Mapbox geocoder
 - #38 Pet CRUD Filament resource with code review improvements
@@ -67,7 +67,7 @@ Otto mesi di sviluppo (maggio–dicembre 2026, 125 commit, 121 pull request): an
 - #180 feat: step-up TOTP e notifica su creazione, promozione e revoca Admin (#160)
 - #181 feat: igiene sessioni self-service e API key mascherate (#161)
 
-## 🐞 Bug Fixes
+### 🐞 Bug Fixes
 
 - #57 build: fix Filament theme build by providing vendor to node stage
 - #61 fix: production deployment fixes (autorun, sqlite volume, cache migration)
@@ -92,7 +92,7 @@ Otto mesi di sviluppo (maggio–dicembre 2026, 125 commit, 121 pull request): an
 - #283 fix: sblocca la CI aggiornando commonmark e ignorando l'advisory openspout (#281)
 - #288 fix: installa estensione gd nell'immagine docker (#218)
 
-## 🔒 Security
+### 🔒 Security
 
 - #291 fix: sblocca la CI bumpando carbon e commonmark (#289)
 - #295 fix: rimuove l'ignore stale dell'advisory openspout (#282)
@@ -102,7 +102,7 @@ Otto mesi di sviluppo (maggio–dicembre 2026, 125 commit, 121 pull request): an
 - #302 fix: bumpa livewire, php-generator e openspout per gli advisory del feed (#301)
 - #304 fix: passa la FK service_id del pivot da cascade a restrict (#246)
 
-## ⬆️ Dependencies
+### ⬆️ Dependencies
 
 - #117 build(deps-dev): bump laravel/pint from 1.32.1 to 1.32.3
 - #121 build(deps-dev): bump prettier from 3.9.10 to 3.10.1
@@ -113,7 +113,7 @@ Otto mesi di sviluppo (maggio–dicembre 2026, 125 commit, 121 pull request): an
 - #190 build(deps-dev): bump minimatch from 11.0.9 to 11.0.10
 - #297 build(deps): bump minimatch from 11.0.10 to 11.0.31
 
-## 🧱 Infrastructure, Testing & Docs
+### 🧱 Infrastructure, Testing & Docs
 
 - #186 docs: rischio accettato sul sendAccessLink verso Admin
 - #194 docs: aggiunta skill dev-workflow per il processo di sviluppo (#192)
