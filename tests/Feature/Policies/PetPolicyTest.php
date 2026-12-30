@@ -77,6 +77,48 @@ test('staff cannot update or delete pets of another tenant', function () {
         ->and($this->staff->can('delete', $foreignPet))->toBeFalse();
 });
 
+test('user with access can bulk delete pets in their tenant', function (User $user) {
+    actingAs($user);
+    bootFilamentPanel($this->tenant);
+
+    // La #299: deleteAny era assente dalla policy e il helper Filament v5
+    // consentiva il bulk per fallback quando la policy esiste ma manca il
+    // metodo ("allow by accident"). Esplicita con la stessa disciplina di
+    // ServicePolicy::deleteAny (#247): role + membership, niente fallback.
+    expect($user->can('deleteAny', Pet::class))->toBeTrue();
+})->with([
+    'admin' => fn () => test()->admin,
+    'staff' => fn () => test()->staff,
+]);
+
+test('the pets bulk delete authorizes each record individually', function () {
+    $otherTenant = Tenant::factory()->create();
+    $otherCustomer = Customer::factory()->create(['tenant_id' => $otherTenant->id]);
+    $foreignPet = Pet::factory()->create([
+        'customer_id' => $otherCustomer->id,
+        'tenant_id' => $otherTenant->id,
+    ]);
+
+    actingAs($this->staff);
+    bootFilamentPanel($this->tenant);
+
+    // Wire-level guarantee (#299), stessa disciplina di UsersTable e
+    // ServicesTable (#247): il per-record delete policy è applicato sopra la
+    // table query tenancy-scoped che già nasconde i record esterni.
+    $page = Livewire::test(ListPets::class);
+    $page->mountTableBulkAction('delete', [$this->pet, $foreignPet]);
+
+    expect($page->instance()->getMountedAction()?->shouldAuthorizeIndividualRecords())->toBeTrue();
+
+    Livewire::test(ListPets::class)
+        ->callTableBulkAction('delete', [$this->pet, $foreignPet]);
+
+    // Il foreign non è mai risolto dalla table query tenancy-scoped e resta
+    // al suo posto; il proprio pet viene eliminato.
+    expect(Pet::withoutGlobalScopes()->whereKey($foreignPet->id)->exists())->toBeTrue()
+        ->and(Pet::withoutGlobalScopes()->whereKey($this->pet->id)->exists())->toBeFalse();
+});
+
 test('a non-member gains no abilities on another tenant panel', function (User $outsider) {
     actingAs($outsider);
     bootFilamentPanel($this->tenant);
@@ -86,6 +128,7 @@ test('a non-member gains no abilities on another tenant panel', function (User $
     // lean on the panel middleware having already kept them out.
     expect($outsider->can('viewAny', Pet::class))->toBeFalse()
         ->and($outsider->can('create', Pet::class))->toBeFalse()
+        ->and($outsider->can('deleteAny', Pet::class))->toBeFalse()
         ->and($outsider->can('view', $this->pet))->toBeFalse()
         ->and($outsider->can('update', $this->pet))->toBeFalse()
         ->and($outsider->can('delete', $this->pet))->toBeFalse()
