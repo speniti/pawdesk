@@ -27,3 +27,25 @@ jobs:
 
       - name: Composer Audit
         run: composer audit --locked --no-interaction
+
+      - name: Ignore-Id Stale Detector
+        run: php .github/scripts/stale-ignore-id.php
+
+  # Il full npm audit (dev incluso) gira qui e non per-PR (#292, ruling
+  # 30/12/2026): gli advisory dev-only rosserebbero ogni PR aperta (3 su
+  # minimatch a dicembre). Il job per-PR in ci.yml resta prod-only.
+  npm-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: NPM Audit
+        run: npm audit --package-lock-only
