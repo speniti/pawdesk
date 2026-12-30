@@ -16,9 +16,7 @@ use Illuminate\Support\Facades\Schema;
  * disciplina del codice applicativo. Le superfici UI non cambiano: la guard
  * #244 elimina solo servizi senza storico, e non esiste flusso in-app che
  * farebbe scattare il restrict durante il cascade `tenants → services`
- * (verificato dal security review di #244). Se un domani l'account deletion
- * dovesse rimuovere servizi con storico, dovrà eliminarne prima e
- * esplicitamente le dipendenze: il vincolo resta.
+ * (verificato dal security review di #244).
  *
  * Su SQLite (driver di produzione) Laravel 13 esegue il rebuild della
  * tabella con un singolo `alter` (`SQLiteGrammar::compileAlter`): copia le
