@@ -15,9 +15,11 @@ use Illuminate\Support\Facades\DB;
  * of every past appointment. Same discipline as UsersTable::removeUser():
  * the decision happens inside the transaction that deletes, on a locked
  * row, so the check and the write cannot interleave with a booking landing
- * in between. The caller decides how to communicate the refusal — a danger
- * notification on the record action, reportBulkProcessingFailure() on the
- * bulk — because those flows report failure differently.
+ * in between from the same connection. A booking committed in between from
+ * another connection is caught by the RESTRICT constraint and explained via
+ * raceMessage() (#303). The caller decides how to communicate the refusal —
+ * a danger notification on the record action, reportBulkProcessingFailure()
+ * on the bulk — because those flows report failure differently.
  *
  * The history check bypasses global scopes (tenancy included): the panel
  * scopes tenant-owned models at boot, but the integrity decision must not

@@ -7,6 +7,7 @@ use App\Models\Service;
 use App\Models\Tenant;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use stdClass;
 
 use function Pest\Laravel\assertDatabaseHas;
 use function Pest\Laravel\assertDatabaseMissing;
@@ -50,16 +51,20 @@ test('the pivot pins cascade on appointment_id and restrict on service_id at the
     //
     // #303: il pin copre anche la TABELLA referenziata — il mutante
     // `appointment_id` → `constrained('pets')` non tocca on_delete e senza
-    // il campo table scapperebbe a questo test e a tutti gli altri.
-    $fks = collect(DB::select("select \"from\", \"table\", on_delete from pragma_foreign_key_list('appointment_service')"));
+    // il campo table scapperebbe a questo test e a tutti gli altri. Colonna
+    // `to` e ordine righe pinnati con toEqualCanonicalizing (l'ordine segue
+    // il DDL e un futuro rebuild potrebbe invertirlo senza cambiamento
+    // comportamentale).
+    $fks = collect(DB::select("select \"from\", \"to\", \"table\", on_delete from pragma_foreign_key_list('appointment_service')"));
 
-    expect($fks->map(static fn (object $fk): array => [
+    expect($fks->map(static fn (stdClass $fk): array => [
         'from' => $fk->from,
         'references_table' => $fk->table,
+        'references_column' => $fk->to,
         'on_delete' => $fk->on_delete,
-    ])->all())->toEqual([
-        ['from' => 'service_id', 'references_table' => 'services', 'on_delete' => 'RESTRICT'],
-        ['from' => 'appointment_id', 'references_table' => 'appointments', 'on_delete' => 'CASCADE'],
+    ])->all())->toEqualCanonicalizing([
+        ['from' => 'service_id', 'references_table' => 'services', 'references_column' => 'id', 'on_delete' => 'RESTRICT'],
+        ['from' => 'appointment_id', 'references_table' => 'appointments', 'references_column' => 'id', 'on_delete' => 'CASCADE'],
     ]);
 });
 

@@ -53,6 +53,11 @@ class EditService extends EditRecord
                             // del database (#246) ha bloccato la cancellazione.
                             // Il rollback preserva sia il servizio sia la
                             // prenotazione; l'operatore riceve la spiegazione.
+                            // Il catch copre tutte le QueryException (anche un
+                            // guasto DB non-race): report() lascia a ops la
+                            // telemetria per il triage, come nel bulk.
+                            report($exception);
+
                             Notification::make()
                                 ->title('Il servizio ha preso appuntamenti nel frattempo')
                                 ->body(ServiceDeletionGuard::raceMessage())
