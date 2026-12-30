@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Resources\Services\Pages\CreateService;
 use App\Filament\Resources\Services\Pages\EditService;
 use App\Filament\Resources\Services\Pages\ListServices;
+use App\Filament\Resources\Services\ServiceResource;
 use App\Models\Service;
 use App\Models\Tenant;
 use App\Models\User;
@@ -121,7 +122,10 @@ test('a non-member gains no abilities on another tenant panel', function (User $
         ->and($outsider->can('update', $this->service))->toBeFalse()
         ->and($outsider->can('delete', $this->service))->toBeFalse()
         ->and($outsider->can('restore', $this->service))->toBeFalse()
-        ->and($outsider->can('forceDelete', $this->service))->toBeFalse();
+        ->and($outsider->can('forceDelete', $this->service))->toBeFalse()
+        // Il percorso di superficie del bulk (non il Gate diretto): è qui
+        // che viveva il fallback "allow by accident" della #247.
+        ->and(ServiceResource::getDeleteAnyAuthorizationResponse()->denied())->toBeTrue();
 })->with([
     'admin outsider' => fn () => User::factory()->admin()->forTenant(Tenant::factory()->create())->create(),
     'staff outsider' => fn () => User::factory()->forTenant(Tenant::factory()->create())->create(),
