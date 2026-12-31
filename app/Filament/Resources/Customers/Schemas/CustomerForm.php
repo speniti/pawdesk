@@ -99,11 +99,18 @@ class CustomerForm
     {
         // Il Geocoder del plugin estende Field direttamente: NON gode della
         // textualState() implicita che il vendor applica a TextInput e
-        // Textarea — un array craftato arriverebbe al model con una
-        // QueryException (#279). La rule string è esplicita qui.
+        // Textarea (#279). Lo state legitimo è DOPPIO: stringa (da DB
+        // sull'edit) o array structured (il JS del geocoder scrive
+        // l'oggetto indirizzo alla selezione — CreateCustomer/FirstVisitWizard
+        // lo stringificano via guard AddressInfo, EditCustomer ha il guard
+        // gemello). La rule respinge solo gli altri tipi craftati.
         return Geocoder::make('address')
             ->label('Indirizzo')
-            ->string()
+            ->rule(static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail): void {
+                if (! is_string($value) && ! is_array($value)) {
+                    $fail("L'indirizzo deve essere una stringa o un indirizzo geocodificato.");
+                }
+            })
             ->country('it')
             ->prefixIcon(Heroicon::OutlinedMap)
             ->columnSpanFull();

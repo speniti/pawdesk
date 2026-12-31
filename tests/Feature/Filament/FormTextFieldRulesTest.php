@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Pages\Auth\Profile;
 use App\Filament\Pages\Tenancy\EditTenantSettings;
 use App\Filament\Resources\Customers\Pages\CreateCustomer;
+use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Filament\Resources\Pets\Pages\CreatePet;
 use App\Filament\Resources\Services\Pages\CreateService;
 use App\Filament\Resources\Users\Pages\ManageUsers;
@@ -25,8 +26,10 @@ use Livewire\Livewire;
  * è comunque il rifiuto dell'array. I canarini restano come GUARD
  * end-to-end: se il vendor allenta textualState e l'array raggiunge il
  * model, il test diventa rosso con il 500 originale. Il Geocoder address
- * NON gode della implicita (estende Field direttamente) e porta la rule
- * string esplicita — canarino dedicato.
+ * NON gode della implicita (estende Field direttamente): lo state legitimo
+ * è doppio (stringa o array structured del JS) e la rule del form accetta
+ * entrambi — il craft non-array è respinto, l'array non arriva mai al
+ * model grazie ai guard dei mutatori (CreateCustomer, wizard, EditCustomer).
  *
  * #317 (newline nei nomi): VERO difetto — un nome multilinea con «\n#
  * heading» segnava l'injection block-level residua della #290 (cosmetica,
@@ -93,10 +96,13 @@ test('a crafted array on an email field is a validation error, not a server erro
         ->assertHasFormErrors(['email']);
 });
 
-test('a crafted array on the geocoder address field is a validation error, not a server error', function () {
+test('the geocoder structured state flows through create and other types are rejected', function () {
     // Il Geocoder del plugin estende Field direttamente: è FUORI dalla
-    // textualState() implicita del vendor — senza la rule string esplicita
-    // l'array craftato arriva al model con una QueryException (#279).
+    // textualState() implicita del vendor (#279). Lo state legitimo è
+    // DOPPIO — stringa o array structured scritto dal JS alla selezione —
+    // quindi la rule del form rifiuta solo gli altri tipi, e l'array
+    // legittimo arriva al mutator di CreateCustomer che lo stringifica via
+    // AddressInfo.
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     Livewire::test(CreateCustomer::class)
@@ -105,10 +111,57 @@ test('a crafted array on the geocoder address field is a validation error, not a
             'last_name' => 'Rossi',
             'email' => 'mario.rossi@example.com',
             'phone' => '+39021234567',
-            'address' => ['x'],
+            'address' => [
+                'placeName' => 'Via Roma 1, 20121 Milano MI',
+                'address' => 'Via Roma 1',
+                'houseNumber' => '1',
+                'street' => 'Via Roma',
+                'postcode' => '20121',
+                'place' => 'Milano',
+                'region' => 'Lombardia',
+                'country' => 'Italia',
+                'coords' => [45, 9],
+            ],
+        ])
+        ->call('create')
+        ->assertNotified();
+
+    expect(Customer::where('email', 'mario.rossi@example.com')->first()->address)
+        ->toBe('Via Roma 1, 20121 Milano MI');
+
+    // Tipi craftati fuori dal doppio stato legitimo: errore di validazione,
+    // non al model.
+    Livewire::test(CreateCustomer::class)
+        ->fillForm([
+            'first_name' => 'Mario',
+            'last_name' => 'Rossi',
+            'email' => 'altro.rossi@example.com',
+            'phone' => '+39021234567',
+            'address' => true,
         ])
         ->call('create')
         ->assertHasFormErrors(['address']);
+});
+
+test('a crafted address array cannot reach the model on edit', function () {
+    // L'edit NON aveva il guard del mutator: senza di lui un array nello
+    // state (structured o craftato) arrivava al model con una
+    // QueryException (#279) — l'unica superficie dove il difetto era
+    // effettivo, CreateCustomer/FirstVisitWizard hanno il loro guard.
+    // Con il guard il craft si stringifica a stringa vuota e il save passa.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $customer = Customer::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'address' => 'Via Roma 1, 20121 Milano MI',
+    ]);
+
+    Livewire::test(EditCustomer::class, ['record' => $customer->id])
+        ->fillForm(['address' => ['x']])
+        ->call('save')
+        ->assertNotified();
+
+    expect($customer->refresh()->address)->toBe('');
 });
 
 test('names reject newline payloads with a validation error', function () {
