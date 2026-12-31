@@ -49,7 +49,7 @@ class AppointmentObserver implements ShouldHandleEventsAfterCommit
     private function dispatch(BaseAppointmentNotification $notification, Appointment $appointment): void
     {
         // loadMissing() avoids lazy loading violations with preventLazyLoading()
-        // enabled outside production; tenant is needed for channel resolution.
+        // enabled everywhere (#216); tenant is needed for channel resolution.
         $customer = $appointment->loadMissing('customer.tenant')->customer;
 
         $notification->createLog($customer);
