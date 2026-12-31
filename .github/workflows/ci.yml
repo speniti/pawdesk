@@ -162,3 +162,18 @@ jobs:
       # riusa i layer composer/npm tra i run.
       - name: Build Production Image
         run: docker buildx build --target production --cache-from type=gha --cache-to type=gha,mode=max --tag pawdesk-ci:${{ github.sha }} .
+
+      # #286: il report HIGH/CRITICAL dell'immagine che il job stesso ha
+      # appena buildata — prima nessuno scansionava l'immagine (ci.yml solo
+      # build, security-audit.yml solo composer). Probe ruling 31/12/2026:
+      # la base porta 277 HIGH + 2 CRITICAL con fix (271 debian 13.8 + 6
+      # golang frankenphp; i CRITICAL su linux-libc-dev headers, fix
+      # upstream) — policy bloccante rosserebbe la CI fuori dal controllo
+      # del repo, quindi report-only: la transizione a bloccante è la #320.
+      # ignore-unfixed filtra le CVE senza fix disponibile.
+      - name: Trivy Image Scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: pawdesk-ci:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
