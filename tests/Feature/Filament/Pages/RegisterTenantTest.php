@@ -60,6 +60,22 @@ describe('registration', function () {
             ->and($admin->tenants()->whereKey($tenant)->exists())->toBeTrue();
     });
 
+    test('the salon name rejects newline payloads at registration', function () {
+        // Il form di registrazione è separato da TenantSettingsForm (schema
+        // dedicata): senza la regola anche qui, un salone nato con newline
+        // porterebbe l'injection block-level nelle sue email per sempre
+        // (#290, chiusura alla fonte #317 — canarino gemello in
+        // FormTextFieldRulesTest per le superfici con tenant).
+        $admin = User::factory()->admin()->create();
+
+        bootPanelAsUserWithoutTenant($admin);
+
+        Livewire::test(RegisterTenant::class)
+            ->fillForm(['name' => "Salone\n# ATTENZIONE: account sospeso"])
+            ->call('register')
+            ->assertHasFormErrors(['name']);
+    });
+
     test('name is required', function () {
         $admin = User::factory()->admin()->create();
 

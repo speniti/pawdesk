@@ -31,7 +31,8 @@ class TenantSettingsForm
                             ->label('Nome del salone')
                             ->required()
                             ->maxLength(255)
-                            // Finisce nelle email appuntamenti e nei subject
+                            // Finisce nei body email appuntamenti/privacy
+                            // e nei subject delle mail di detection admin
                             // (#290): newline vietati (#317).
                             ->notRegex('/[\r\n]/'),
 

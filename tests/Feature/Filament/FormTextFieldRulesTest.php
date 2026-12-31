@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Filament\Pages\Auth\Profile;
+use App\Filament\Pages\Tenancy\EditTenantSettings;
 use App\Filament\Resources\Customers\Pages\CreateCustomer;
 use App\Filament\Resources\Pets\Pages\CreatePet;
+use App\Filament\Resources\Services\Pages\CreateService;
+use App\Filament\Resources\Users\Pages\ManageUsers;
 use App\Models\Customer;
 use App\Models\Tenant;
 use App\Models\User;
@@ -14,17 +18,24 @@ use Livewire\Livewire;
  *
  * #279 (array craftato → 500): FALSO POSITIVO end-to-end — l'issue era
  * stata dedotta dal codice senza esecuzione. Il vendor Filament 5.12.7
- * applica textualState() implicita a TextInput (se non numeric) e Textarea
- * (CanBeValidated.php:463, @internal): gli array craftati producono
- * «deve essere una stringa» prima di ogni regola di lunghezza. I canarini
- * restano come GUARD end-to-end: se il vendor o un campo future scappa
- * dalla rule implicita, il test diventa rosso con il 500 originale.
+ * applica textualState() implicita (CanBeValidated, @internal) a TextInput
+ * (se non numeric) e Textarea: gli array craftati producono «deve essere
+ * una stringa» — textualState gira DOPO max nella catena delle rules, ma
+ * max su un array conta gli elementi e passa, per cui l'effetto osservato
+ * è comunque il rifiuto dell'array. I canarini restano come GUARD
+ * end-to-end: se il vendor allenta textualState e l'array raggiunge il
+ * model, il test diventa rosso con il 500 originale. Il Geocoder address
+ * NON gode della implicita (estende Field direttamente) e porta la rule
+ * string esplicita — canarino dedicato.
  *
  * #317 (newline nei nomi): VERO difetto — un nome multilinea con «\n#
  * heading» segnava l'injection block-level residua della #290 (cosmetica,
- * nessun link possibile). La regola notRegex lo chiude alla fonte sui 5
- * nomi interpolati nelle email: cliente (nome/cognome), pet, utente,
- * servizio, salone.
+ * nessun link possibile). La regola notRegex lo chiude alla fonte sui nomi
+ * interpolati nelle email, su OGNI superficie di scrittura: cliente
+ * (nome/cognome) e pet via componenti condivisi, utente (form Utenti E
+ * Profilo), servizio, salone (impostazioni E registrazione). Ogni
+ * superficie ha il suo canarino di rifiuto: i mutanti in-memory che
+ * rimuovono una notRegex devono diventare rossi.
  */
 beforeEach(function () {
     $this->tenant = Tenant::factory()->create();
@@ -65,8 +76,10 @@ test('a crafted array on a required text field is a validation error, not a serv
 });
 
 test('a crafted array on an email field is a validation error, not a server error', function () {
-    // La stessa classe di difetto se la rule tipizzata butta TypeError su
-    // array: il canarino misura il comportamento reale.
+    // Anche qui il difetto è già prevenuto dalla textualState() implicita
+    // del vendor («deve essere una stringa»): il canarino misura il
+    // comportamento end-to-end e diventa rosso se Filament allenta la
+    // textualState e l'array raggiunge il model.
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     Livewire::test(CreateCustomer::class)
@@ -80,10 +93,30 @@ test('a crafted array on an email field is a validation error, not a server erro
         ->assertHasFormErrors(['email']);
 });
 
+test('a crafted array on the geocoder address field is a validation error, not a server error', function () {
+    // Il Geocoder del plugin estende Field direttamente: è FUORI dalla
+    // textualState() implicita del vendor — senza la rule string esplicita
+    // l'array craftato arriva al model con una QueryException (#279).
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(CreateCustomer::class)
+        ->fillForm([
+            'first_name' => 'Mario',
+            'last_name' => 'Rossi',
+            'email' => 'mario.rossi@example.com',
+            'phone' => '+39021234567',
+            'address' => ['x'],
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['address']);
+});
+
 test('names reject newline payloads with a validation error', function () {
     // #317: un nome multilinea con «\n# heading» era la surface residua
     // dell'injection block-level (cosmetica) nelle email — la regola la
-    // chiude alla fonte, indipendente dalla sanificazione a valle.
+    // chiude alla fonte, indipendente dalla sanificazione a valle. Le
+    // superfici condividono i componenti (customer/pet) o duplicano la
+    // regola (utente, servizio, salone): ogni ingresso è esercitato.
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     Livewire::test(CreateCustomer::class)
@@ -96,6 +129,16 @@ test('names reject newline payloads with a validation error', function () {
         ->call('create')
         ->assertHasFormErrors(['first_name']);
 
+    Livewire::test(CreateCustomer::class)
+        ->fillForm([
+            'first_name' => 'Milo',
+            'last_name' => "Rossi\n- item",
+            'email' => 'mario.rossi@example.com',
+            'phone' => '+39021234567',
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['last_name']);
+
     Livewire::test(CreatePet::class)
         ->fillForm([
             'customer_id' => Customer::factory()->create(['tenant_id' => $this->tenant->id])->id,
@@ -107,9 +150,58 @@ test('names reject newline payloads with a validation error', function () {
         ->assertHasFormErrors(['name']);
 });
 
+test('the user name rejects newline payloads from both the users form and the profile', function () {
+    // Il nome utente finisce nelle email di detection admin (#160,
+    // interpolate per markdown #290): il form Utenti ha la regola nel
+    // UserForm, il Profilo usa il componente vendor — qui si verifica che
+    // ENTRAMBI gli ingressi la applichino (#317).
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ManageUsers::class)
+        ->callAction('create', data: [
+            'name' => "Mario\n# ATTENZIONE: account sospeso",
+            'email' => 'nuovo.utente@example.com',
+            'role' => 'staff',
+        ])
+        ->assertHasActionErrors(['name']);
+
+    Livewire::test(Profile::class)
+        ->fillForm(['name' => "Mario\n# ATTENZIONE: account sospeso"])
+        ->call('save')
+        ->assertHasFormErrors(['name']);
+});
+
+test('the service and salon names reject newline payloads', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(CreateService::class)
+        ->fillForm([
+            'name' => "Taglio\n# heading",
+            'category' => 'grooming',
+            'duration_minutes' => 60,
+            'base_price' => 2500,
+            'status' => 'active',
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['name']);
+
+    Livewire::test(EditTenantSettings::class)
+        ->fillForm(['name' => "Salone\n# heading"])
+        ->call('save')
+        ->assertHasFormErrors(['name']);
+
+    // L'ingresso di REGISTRAZIONE del salone usa una schema dedicata
+    // (non TenantSettingsForm): il suo canarino vive in RegisterTenantTest,
+    // dove il beforeEach non pre-crea la tenant (la pagina esiste solo
+    // senza saloni).
+});
+
 test('legitimate punctuation in names stays accepted by the newline rule', function () {
     // Guard anti-overreach: la regola newline non deve toccare nomi
-    // legittimi con punteggiatura, apostrofi o parentesi.
+    // legittimi con punteggiatura, apostrofi o parentesi. Tab e spazi
+    // restano ammessi per scelta: non producono markup block-level (#317)
+    // e i nomi solo-spazi sono comunque respinti da required() via
+    // TrimStrings sull'HTTP stack.
     bootFilamentPanelAs($this->admin, $this->tenant);
 
     Livewire::test(CreateCustomer::class)

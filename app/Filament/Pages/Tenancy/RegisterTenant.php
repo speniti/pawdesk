@@ -50,6 +50,11 @@ class RegisterTenant extends BaseRegisterTenant
                     ->label('Nome del salone')
                     ->required()
                     ->maxLength(255)
+                    // Il name finisce nelle email appuntamenti/privacy e nei
+                    // subject delle mail di detection admin (#290): il
+                    // notRegex è identico a TenantSettingsForm — l'unico
+                    // altro ingresso del salone è la registrazione (#317).
+                    ->notRegex('/[\r\n]/')
                     ->rule(static fn (): Closure => static::uniqueSlugRule()),
             ]);
     }

@@ -97,8 +97,13 @@ class CustomerForm
 
     private static function addressComponent(): Field
     {
+        // Il Geocoder del plugin estende Field direttamente: NON gode della
+        // textualState() implicita che il vendor applica a TextInput e
+        // Textarea — un array craftato arriverebbe al model con una
+        // QueryException (#279). La rule string è esplicita qui.
         return Geocoder::make('address')
             ->label('Indirizzo')
+            ->string()
             ->country('it')
             ->prefixIcon(Heroicon::OutlinedMap)
             ->columnSpanFull();
