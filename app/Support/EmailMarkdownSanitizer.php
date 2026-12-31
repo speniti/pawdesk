@@ -14,19 +14,27 @@ namespace App\Support;
  * La strategia è l'escape backslash CommonMark dei caratteri che attivano
  * sintassi inline o che rompono il layout delle tabelle: il parser li rende
  * letterali e lo sfuggito sopravvive a {{ }} di Blade (e() non tocca il
- * backslash) e alla text part (renderText non esegue il parser). Nell'HTML
- * il valore resta identico: zero perdita di contenuto, anche per nomi
- * legitimi come «Lenny (Sons)».
+ * backslash). Nell'HTML il valore resta identico: zero perdita di
+ * contenuto, anche per nomi legitimi come «Lenny (Sons)». Nella text part
+ * (renderText non esegue il parser) gli escape restano VISIBILI — trade-off
+ * accettato, l'HTML è la parte mostrata dai client di default.
  *
  * Fuori perimetro: «#», «+», «-», «.» e «>» sono attivi solo a inizio riga
- * (o come blockquote, già neutralizzato dall'escape HTML di Blade) e
- * compaiono legittimamente in nomi, email e orari — sfuggirli sporcherebbe
- * la text part senza chiudere alcun vettore dei template attuali, dove
- * nessun valore è interpolato a inizio riga.
+ * e compaiono legittimamente in nomi, email e orari («+39…», «3.30») —
+ * sfuggirli sporcherebbe la text part per nulla in cambio. Il vincolo
+ * «mai interpolati a inizio riga» vale per i template blade
+ * (resources/views/emails/**); le line() delle MailMessage fluent invece
+ * partono a colonna 0 (le introLines sono righe isolate): un nome multilinea
+ * con «\n# heading» deformerebbe il layout — residuo COSMETICO, nessun link
+ * possibile; la mitigazione strutturale (validazione newline sui form) è la
+ * follow-up #317. «~» è inerte oggi (Strikethrough non è registrata nel
+ * converter di Laravel) e resta escapato per difesa in profondità. Corner
+ * di fidelity: «Fido\[» rende «Fido[» — il framework consuma la sequenza
+ * str_replace('\[', '[') post-parse, senza re-parsing (inerte).
  */
 final class EmailMarkdownSanitizer
 {
-    private const ACTIVE_CHARS = '/[\\[\\]()!*_`~|\\\\]/u';
+    private const ACTIVE_CHARS = '/[\\[\\]()!*_`~|\\\\]/';
 
     public static function plain(string $value): string
     {

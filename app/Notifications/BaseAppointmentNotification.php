@@ -66,21 +66,22 @@ abstract class BaseAppointmentNotification extends Notification implements Shoul
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<string, string>
      */
     public function emailTemplateData(): array
     {
         $appointment = $this->appointment->load(['customer', 'pet', 'services', 'tenant']);
 
-        // I nomi finiscono nei template markdown: #290 li neutralizza
-        // (i valori restano verbatim, la sintassi non è attiva).
+        // RAW: l'SMS consuma questi valori e non passa per alcun parser
+        // markdown — sanificare qui sporcherebbe i messaggi verso i clienti
+        // (#290, review laravel-specialist/security).
         return [
-            'cliente_nome' => EmailMarkdownSanitizer::plain($appointment->customer->fullName),
-            'animale_nome' => EmailMarkdownSanitizer::plain($appointment->pet->name),
+            'cliente_nome' => $appointment->customer->fullName,
+            'animale_nome' => $appointment->pet->name,
             'data' => $appointment->start_time->format('d/m/Y'),
             'ora' => $appointment->start_time->format('H:i'),
-            'servizi' => EmailMarkdownSanitizer::plain($appointment->services->pluck('name')->join(', ')),
-            'salone_nome' => EmailMarkdownSanitizer::plain($appointment->tenant->name),
+            'servizi' => $appointment->services->pluck('name')->join(', '),
+            'salone_nome' => $appointment->tenant->name,
         ];
     }
 
@@ -107,6 +108,20 @@ abstract class BaseAppointmentNotification extends Notification implements Shoul
             $this->appointment->id,
             $this->notificationType(),
             $channel,
+        );
+    }
+
+    /**
+     * La variante di emailTemplateData() per i template markdown (#290):
+     * i valori restano verbatim nell'HTML e la sintassi non è attiva.
+     *
+     * @return array<string, string>
+     */
+    public function mailTemplateData(): array
+    {
+        return array_map(
+            static fn (string $value): string => EmailMarkdownSanitizer::plain($value),
+            $this->emailTemplateData(),
         );
     }
 

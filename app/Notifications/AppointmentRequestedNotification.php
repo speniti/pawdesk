@@ -29,6 +29,6 @@ class AppointmentRequestedNotification extends BaseAppointmentNotification
     {
         return (new MailMessage)
             ->subject('Nuova richiesta di appuntamento')
-            ->markdown('emails.appointments.requested', $this->emailTemplateData());
+            ->markdown('emails.appointments.requested', $this->mailTemplateData());
     }
 }

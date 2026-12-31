@@ -48,8 +48,10 @@ class SessionsRevokedNotification extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
-        // Il device è una user agent string sotto controllo del client: la
-        // mail passa per Markdown::parse — sanificazione #290.
+        // Il device è la user agent header del client (bytewise arbitraria,
+        // costruita a kill-switch/revoca autenticati): l'interpolazione nel
+        // body passa per Markdown::parse — sanificazione #290. Il label
+        // resta autodichiarato (spoofing intrinseco, pre-esistente).
         $device = EmailMarkdownSanitizer::plain($this->device);
 
         $sessions = $this->count === 1

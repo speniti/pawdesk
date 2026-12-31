@@ -8,10 +8,14 @@ use App\Models\Pet;
 use App\Models\Service;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Notifications\AdminDemotedNotification;
 use App\Notifications\AdminGrantedNotification;
 use App\Notifications\AppointmentRequestedNotification;
+use App\Notifications\EmailChangeAppliedNotification;
+use App\Notifications\EmailChangeNoticeNotification;
 use App\Notifications\PrivacyPolicyNotification;
 use App\Notifications\SessionsRevokedNotification;
+use Illuminate\Mail\Markdown;
 
 /**
  * Canarino #290: i nomi di pet/cliente/servizio/tenant e i dati utente
@@ -20,6 +24,11 @@ use App\Notifications\SessionsRevokedNotification;
  * charset) diventava un link reale nel body: canale di phishing indiretto
  * verso i clienti del salone. I valori restano VERBATIM (zero perdita di
  * contenuto): la sintassi markdown del nome non è attiva né distrutta.
+ *
+ * I marker negativi guardano il SOLO payload (href/src sull'host canarino):
+ * «<a href»/«<img» generici vacuiano perché il tema mail li contiene
+ * sempre (header, logo). I tag di emphasis si cercano come prefisso «<em»
+ * — l'inliner CSS aggiunge attributi a ogni tag (mai «<em>» letterale).
  */
 function createMarkdownInjectionAppointment(Tenant $tenant): Appointment
 {
@@ -48,18 +57,38 @@ test('appointment email keeps markdown-injected names as inert text', function (
     $tenant = Tenant::factory()->create(['name' => '[Salone](https://evil.example)']);
     $appointment = createMarkdownInjectionAppointment($tenant);
 
-    $rendered = (string) (new AppointmentRequestedNotification($appointment))
-        ->toMail($appointment->customer)
-        ->render();
+    $notification = new AppointmentRequestedNotification($appointment);
+    $rendered = (string) $notification->toMail($appointment->customer)->render();
 
-    // Nessun link realizzato dal payload, da nessun campo anagrafico.
-    expect($rendered)->not->toContain('href="https://evil.example"');
+    // Nessun link e nessuna immagine realizzati dal payload, da nessun
+    // campo anagrafico (l'immagine copre il mutante «! non escapato»).
+    expect($rendered)->not->toContain('href="https://evil.example"')
+        ->and($rendered)->not->toContain('src="https://evil.example"');
 
     // I nomi restano leggibili come testo letterale: zero perdita di contenuto.
     expect($rendered)->toContain('[Clicca qui](https://evil.example)')
         ->and($rendered)->toContain('[Adotta ora](https://evil.example)')
         ->and($rendered)->toContain('[Sconto](https://evil.example)')
         ->and($rendered)->toContain('[Salone](https://evil.example)');
+
+    // L'SMS consuma emailTemplateData() RAW: nessun backslash verso il
+    // canale Vonage, che non passa per alcun parser markdown (l'SMS
+    // interpola animale e salone, non il cliente).
+    $sms = $notification->toVonage($appointment->customer)->content;
+    expect($sms)->not->toContain('\\(')
+        ->and($sms)->not->toContain('\\[')
+        ->and($sms)->toContain('[Adotta ora](https://evil.example)')
+        ->and($sms)->toContain('[Salone](https://evil.example)');
+
+    // Trade-off documentato sul sanitizer: nella text part (renderText non
+    // esegue il parser) gli escape RESTANO visibili — cristallizzato qui
+    // perché nessun refactor «sistemi» i backslash silenziosamente. I dati
+    // sono mailTemplateData(): quelli realmente passati ai template.
+    $textPart = app(Markdown::class)->renderText(
+        'emails.appointments.requested',
+        $notification->mailTemplateData(),
+    );
+    expect((string) $textPart)->toContain('Ciao Drake \\[Clicca qui\\]\\(https://evil.example\\),');
 });
 
 test('privacy policy email keeps markdown-injected names as inert text', function () {
@@ -78,8 +107,9 @@ test('privacy policy email keeps markdown-injected names as inert text', functio
 });
 
 test('detection emails keep markdown-injected user data as inert text', function () {
-    // Il device SessionsRevokedNotification è una user agent string: sotto
-    // controllo del client, non solo di un utente autenticato.
+    // Il device SessionsRevokedNotification è la user agent header del
+    // client (bytewise arbitraria): l'interpolazione nel body passa per
+    // Markdown::parse — il canarino la simula con sintassi link.
     $sessions = (string) (new SessionsRevokedNotification(2, '[Chrome](https://evil.example)'))
         ->toMail(User::factory()->create())
         ->render();
@@ -92,11 +122,37 @@ test('detection emails keep markdown-injected user data as inert text', function
         ->toMail($target)
         ->render();
 
+    $demoted = (string) (new AdminDemotedNotification($actor, $target, $tenant))
+        ->toMail($target)
+        ->render();
+
     expect($sessions)->not->toContain('href="https://evil.example"')
         ->and($sessions)->toContain('[Chrome](https://evil.example)')
         ->and($granted)->not->toContain('href="https://evil.example"')
         ->and($granted)->toContain('[Attore](https://evil.example)')
-        ->and($granted)->toContain('[Salone](https://evil.example)');
+        ->and($granted)->toContain('[Salone](https://evil.example)')
+        ->and($demoted)->not->toContain('href="https://evil.example"')
+        ->and($demoted)->toContain('[Attore](https://evil.example)');
+});
+
+test('email change emails keep markdown-injected addresses as inert text', function () {
+    // I char del set attivo sono attext RFC-validi nella local part
+    // («x`y|z@example.com» passa la validation email): il newEmail è input
+    // utente reale, interpolato nel body di notice e applied.
+    $newEmail = 'x`y|z*w@example.com';
+
+    $notice = (string) (new EmailChangeNoticeNotification($newEmail, 'https://example.com/cancel'))
+        ->toMail(User::factory()->create())
+        ->render();
+
+    $applied = (string) (new EmailChangeAppliedNotification($newEmail))
+        ->toMail(User::factory()->create())
+        ->render();
+
+    expect($notice)->not->toContain('<code')
+        ->and($notice)->toContain('x`y|z*w@example.com')
+        ->and($applied)->not->toContain('<code')
+        ->and($applied)->toContain('x`y|z*w@example.com');
 });
 
 test('legitimate punctuation in names survives verbatim without markdown rendering', function () {
@@ -105,7 +161,9 @@ test('legitimate punctuation in names survives verbatim without markdown renderi
         'last_name' => 'Lenny (Sons) *Sgray*',
     ]);
     $pet = Pet::factory()->for($customer)->for($tenant)->create([
-        'name' => 'C:\\Users\\Fido',
+        // Emphasis a bordo parola, inline code e pipe in cella: i mutanti
+        // «charset ridotto» (drop _/`/|) emergono solo da questo payload.
+        'name' => 'Fido _sub_ `cmd` |col|',
     ]);
 
     $rendered = (string) (new AppointmentRequestedNotification(
@@ -116,9 +174,10 @@ test('legitimate punctuation in names survives verbatim without markdown renderi
         ])
     ))->toMail($customer)->render();
 
-    // Emphasis e link non attivi: i caratteri sono testo, non sintassi.
-    expect($rendered)->not->toContain('<em>')
-        ->and($rendered)->not->toContain('<strong>')
-        ->and($rendered)->toContain('Lenny (Sons) *Sgray*')
-        ->and($rendered)->toContain('C:\\Users\\Fido');
+    // Emphasis, code span e pipe non attivi: i caratteri sono testo, non
+    // sintassi. I negativi sui tag generici (<em>/<strong>) vacuiano — il
+    // template stesso usa **{{ $salone_nome }}** — la discriminante è il
+    // verbatim: se la sintassi si attivasse, il testo letterale sparisce.
+    expect($rendered)->toContain('Lenny (Sons) *Sgray*')
+        ->and($rendered)->toContain('Fido _sub_ `cmd` |col|');
 });
