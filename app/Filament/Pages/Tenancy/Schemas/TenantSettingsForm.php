@@ -30,7 +30,10 @@ class TenantSettingsForm
                         TextInput::make('name')
                             ->label('Nome del salone')
                             ->required()
-                            ->maxLength(255),
+                            ->maxLength(255)
+                            // Finisce nelle email appuntamenti e nei subject
+                            // (#290): newline vietati (#317).
+                            ->notRegex('/[\r\n]/'),
 
                         // L'URL del salone (/{slug}) non è mai input
                         // dell'operatore: il campo è disabilitato in rendering

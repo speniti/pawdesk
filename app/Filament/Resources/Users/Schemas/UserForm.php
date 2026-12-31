@@ -25,7 +25,10 @@ class UserForm
                     ->label('Nome')
                     ->required()
                     ->minLength(2)
-                    ->maxLength(255),
+                    ->maxLength(255)
+                    // Il nome finisce nelle email di detection admin (#160)
+                    // interpolate per markdown (#290): newline vietati (#317).
+                    ->notRegex('/[\r\n]/'),
 
                 TextInput::make('email')
                     ->label('Email')

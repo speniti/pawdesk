@@ -128,7 +128,11 @@ class CustomerForm
         return TextInput::make('first_name')
             ->label('Nome')
             ->required()
-            ->maxLength(255);
+            ->maxLength(255)
+            // I nomi finiscono interpolati nelle email (#290): un newline
+            // segnerebbe un heading/lista block-level nel body — chiudo alla
+            // fonte la classe residua cosmetica (#317).
+            ->notRegex('/[\r\n]/');
     }
 
     private static function lastNameComponent(): Field
@@ -136,7 +140,8 @@ class CustomerForm
         return TextInput::make('last_name')
             ->label('Cognome')
             ->required()
-            ->maxLength(255);
+            ->maxLength(255)
+            ->notRegex('/[\r\n]/');
     }
 
     private static function notesComponent(): Field
