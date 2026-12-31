@@ -15,6 +15,7 @@ use App\Models\Pet;
 use App\Models\Service;
 use App\Models\Tenant;
 use App\Services\AppointmentPriceCalculator;
+use App\Support\AddressState;
 use App\Support\Money;
 use Closure;
 use Filament\Actions\Action;
@@ -262,6 +263,12 @@ class AppointmentForm
         if ($tenant === null) {
             self::haltInlineCreation();
         }
+
+        // Quarta superficie di scrittura del campo Geocoder (re-review r2,
+        // #279): senza la normalizzazione di AddressState — stessa fonte
+        // della rule del form — un array structured del JS (o uno state
+        // craftato) arrivava al model con una QueryException all'INSERT.
+        $data['address'] = AddressState::stringify($data['address'] ?? null);
 
         $customer = new Customer($data);
         $customer->tenant_id = $tenant->id;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Customers\Schemas;
 
+use App\Support\AddressState;
 use App\Support\DialCodes;
 use App\Support\PhoneNumber;
 use Closure;
@@ -101,13 +102,14 @@ class CustomerForm
         // textualState() implicita che il vendor applica a TextInput e
         // Textarea (#279). Lo state legitimo è DOPPIO: stringa (da DB
         // sull'edit) o array structured (il JS del geocoder scrive
-        // l'oggetto indirizzo alla selezione — CreateCustomer/FirstVisitWizard
-        // lo stringificano via guard AddressInfo, EditCustomer ha il guard
-        // gemello). La rule respinge solo gli altri tipi craftati.
+        // l'oggetto indirizzo alla selezione, anche su un record con
+        // address NULL). La rule valida la stringificabilità con la
+        // STESSA logica dei mutatori (AddressState): le shape malformate
+        // falliscono in validazione, mai al model.
         return Geocoder::make('address')
             ->label('Indirizzo')
             ->rule(static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail): void {
-                if (! is_string($value) && ! is_array($value)) {
+                if (! AddressState::isNormalizable($value)) {
                     $fail("L'indirizzo deve essere una stringa o un indirizzo geocodificato.");
                 }
             })

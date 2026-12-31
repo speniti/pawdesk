@@ -9,9 +9,11 @@ use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Filament\Resources\Pets\Pages\CreatePet;
 use App\Filament\Resources\Services\Pages\CreateService;
 use App\Filament\Resources\Users\Pages\ManageUsers;
+use App\Filament\Widgets\AppointmentCalendar;
 use App\Models\Customer;
 use App\Models\Tenant;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Livewire\Livewire;
 
 /**
@@ -141,6 +143,71 @@ test('the geocoder structured state flows through create and other types are rej
         ])
         ->call('create')
         ->assertHasFormErrors(['address']);
+
+    // Shape malformata sotto una chiave allowlistata: la rule la rifiuta
+    // con la STESSA logica (isNormalizable) che i mutatori usano per
+    // stringificare — il TypeError del costruttore tipizzato non raggiunge
+    // mai il model (re-review r2, R1).
+    Livewire::test(CreateCustomer::class)
+        ->fillForm([
+            'first_name' => 'Mario',
+            'last_name' => 'Rossi',
+            'email' => 'terzo.rossi@example.com',
+            'phone' => '+39021234567',
+            'address' => ['placeName' => ['deep']],
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['address']);
+
+    // Array vuoto: né stringa né structured — errore di validazione, non
+    // junk-write json-encoded nella colonna (re-review r2, R2).
+    Livewire::test(CreateCustomer::class)
+        ->fillForm([
+            'first_name' => 'Mario',
+            'last_name' => 'Rossi',
+            'email' => 'quarto.rossi@example.com',
+            'phone' => '+39021234567',
+            'address' => [],
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['address']);
+});
+
+test('the inline booking creation normalizes the geocoder structured state', function () {
+    // La quarta superficie di scrittura del campo (re-review r2, laravel-
+    // specialist): la modale inline di creazione cliente dentro la
+    // prenotazione usa essentialComponents (con la rule aperta agli array)
+    // ma il suo createCustomer non aveva il guard — un operatore che
+    // selezionava un indirizzo geocodificato otteneva una QueryException
+    // all'INSERT. Con AddressState condiviso il flusso legittimo passa.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->mountAction('create')
+        ->mountAction(TestAction::make('createOption')->schemaComponent('customer_id'))
+        ->fillForm([
+            'first_name' => 'Mario',
+            'last_name' => 'Rossi',
+            'email' => 'mario.rossi@example.com',
+            'phone' => '+393331234567',
+            'address' => [
+                'placeName' => 'Via Roma 1, 20121 Milano MI',
+                'address' => 'Via Roma 1',
+                'houseNumber' => '1',
+                'street' => 'Via Roma',
+                'postcode' => '20121',
+                'place' => 'Milano',
+                'region' => 'Lombardia',
+                'country' => 'Italia',
+                'coords' => [45, 9],
+            ],
+        ])
+        ->callMountedAction();
+
+    $customer = Customer::query()->first();
+
+    expect($customer)->not->toBeNull()
+        ->address->toBe('Via Roma 1, 20121 Milano MI');
 });
 
 test('a crafted address array cannot reach the model on edit', function () {
