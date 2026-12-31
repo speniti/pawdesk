@@ -6,6 +6,7 @@ namespace App\Notifications;
 
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\EmailMarkdownSanitizer;
 use Filament\Facades\Filament;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -86,14 +87,22 @@ class AdminGrantedNotification extends Notification implements ShouldQueue
     {
         $tenantName = $this->tenant->name;
 
+        // Le line del body passano per Markdown::parse: nomi ed email
+        // (input utente) sono neutralizzati — #290. Il subject non passa
+        // per il parser markdown.
+        $actorName = EmailMarkdownSanitizer::plain($this->actor->name);
+        $actorEmail = EmailMarkdownSanitizer::plain($this->actor->email);
+        $targetEmail = EmailMarkdownSanitizer::plain($this->target->email);
+        $tenantBodyName = EmailMarkdownSanitizer::plain($tenantName);
+
         return (new MailMessage)
             ->subject($this->promotion
                 ? "Promozione ad Admin nel salone {$tenantName}"
                 : "Nuovo Admin nel salone {$tenantName}")
             ->greeting('Ciao!')
             ->line($this->promotion
-                ? "{$this->actor->name} ({$this->actor->email}) ha promosso {$this->target->email} ad Admin del salone {$tenantName}."
-                : "{$this->actor->name} ({$this->actor->email}) ha creato un nuovo account Admin ({$this->target->email}) nel salone {$tenantName}.")
+                ? "{$actorName} ({$actorEmail}) ha promosso {$targetEmail} ad Admin del salone {$tenantBodyName}."
+                : "{$actorName} ({$actorEmail}) ha creato un nuovo account Admin ({$targetEmail}) nel salone {$tenantBodyName}.")
             ->line('Gli account Admin possono gestire utenti, fatturato e impostazioni del salone.')
             ->line('Se NON riconosci questa operazione, revoca subito l\'accesso dell\'utente dalla sezione Utenti e avvisa gli altri Admin.')
             ->line('Data e ora: '.now()->format('d/m/Y H:i').'.');

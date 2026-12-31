@@ -9,6 +9,7 @@ use App\Models\NotificationLog;
 use App\Models\Tenant;
 use App\Notifications\Channels\TenantMailChannel;
 use App\Notifications\Contracts\TenantNotification;
+use App\Support\EmailMarkdownSanitizer;
 use Filament\Facades\Filament;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -72,8 +73,9 @@ final class PrivacyPolicyNotification extends Notification implements TenantNoti
         return (new MailMessage)
             ->subject("Informativa sulla privacy — {$this->tenant->name}")
             ->markdown('emails.privacy.policy', [
-                'cliente_nome' => $notifiable->fullName,
-                'salone_nome' => $this->tenant->name,
+                // Sanificazione markdown dei nomi: #290.
+                'cliente_nome' => EmailMarkdownSanitizer::plain($notifiable->fullName),
+                'salone_nome' => EmailMarkdownSanitizer::plain($this->tenant->name),
                 'url' => $this->policyUrl(),
             ]);
     }

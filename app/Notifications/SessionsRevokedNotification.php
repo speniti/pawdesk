@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Support\EmailMarkdownSanitizer;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -47,9 +48,13 @@ class SessionsRevokedNotification extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
+        // Il device è una user agent string sotto controllo del client: la
+        // mail passa per Markdown::parse — sanificazione #290.
+        $device = EmailMarkdownSanitizer::plain($this->device);
+
         $sessions = $this->count === 1
-            ? '1 sessione è stata disconnessa dal dispositivo: '.$this->device
-            : "{$this->count} sessioni sono state disconnesse dal dispositivo: {$this->device}";
+            ? '1 sessione è stata disconnessa dal dispositivo: '.$device
+            : "{$this->count} sessioni sono state disconnesse dal dispositivo: {$device}";
 
         return (new MailMessage)
             ->subject('Sessioni disconnesse dal tuo account')
@@ -59,7 +64,7 @@ class SessionsRevokedNotification extends Notification implements ShouldQueue
             // era dell'utente (review laravel-specialist #161 m1) — ma il
             // testo non deve dire "0 sessioni disconnesse".
             ->line($this->count === 0
-                ? "Nessun'altra sessione era attiva, ma la funzione di disconnessione è stata usata dal dispositivo: {$this->device}."
+                ? "Nessun'altra sessione era attiva, ma la funzione di disconnessione è stata usata dal dispositivo: {$device}."
                 : "{$sessions}. Le sessioni disconnesse non possono più accedere al pannello.")
             ->line('Se NON eri tu, qualcuno potrebbe avere il controllo della tua sessione: disattiva gli altri accessi e contatta subito il salone.')
             ->line('Data e ora: '.now()->format('d/m/Y H:i').'.');

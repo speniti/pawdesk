@@ -12,6 +12,7 @@ use App\Models\Tenant;
 use App\Notifications\Channels\TenantMailChannel;
 use App\Notifications\Channels\TenantVonageChannel;
 use App\Notifications\Contracts\TenantNotification;
+use App\Support\EmailMarkdownSanitizer;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -71,13 +72,15 @@ abstract class BaseAppointmentNotification extends Notification implements Shoul
     {
         $appointment = $this->appointment->load(['customer', 'pet', 'services', 'tenant']);
 
+        // I nomi finiscono nei template markdown: #290 li neutralizza
+        // (i valori restano verbatim, la sintassi non è attiva).
         return [
-            'cliente_nome' => $appointment->customer->fullName,
-            'animale_nome' => $appointment->pet->name,
+            'cliente_nome' => EmailMarkdownSanitizer::plain($appointment->customer->fullName),
+            'animale_nome' => EmailMarkdownSanitizer::plain($appointment->pet->name),
             'data' => $appointment->start_time->format('d/m/Y'),
             'ora' => $appointment->start_time->format('H:i'),
-            'servizi' => $appointment->services->pluck('name')->join(', '),
-            'salone_nome' => $appointment->tenant->name,
+            'servizi' => EmailMarkdownSanitizer::plain($appointment->services->pluck('name')->join(', ')),
+            'salone_nome' => EmailMarkdownSanitizer::plain($appointment->tenant->name),
         ];
     }
 
