@@ -24,6 +24,6 @@ class AppointmentConfirmedNotification extends BaseAppointmentNotification
     {
         return (new MailMessage)
             ->subject('Appuntamento confermato')
-            ->markdown('emails.appointments.confirmed', $this->emailTemplateData());
+            ->markdown('emails.appointments.confirmed', $this->mailTemplateData());
     }
 }

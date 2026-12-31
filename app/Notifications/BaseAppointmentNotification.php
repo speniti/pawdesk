@@ -12,6 +12,7 @@ use App\Models\Tenant;
 use App\Notifications\Channels\TenantMailChannel;
 use App\Notifications\Channels\TenantVonageChannel;
 use App\Notifications\Contracts\TenantNotification;
+use App\Support\EmailMarkdownSanitizer;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -65,12 +66,15 @@ abstract class BaseAppointmentNotification extends Notification implements Shoul
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<string, string>
      */
     public function emailTemplateData(): array
     {
         $appointment = $this->appointment->load(['customer', 'pet', 'services', 'tenant']);
 
+        // RAW: l'SMS consuma questi valori e non passa per alcun parser
+        // markdown — sanificare qui sporcherebbe i messaggi verso i clienti
+        // (#290, review laravel-specialist/security).
         return [
             'cliente_nome' => $appointment->customer->fullName,
             'animale_nome' => $appointment->pet->name,
@@ -104,6 +108,20 @@ abstract class BaseAppointmentNotification extends Notification implements Shoul
             $this->appointment->id,
             $this->notificationType(),
             $channel,
+        );
+    }
+
+    /**
+     * La variante di emailTemplateData() per i template markdown (#290):
+     * i valori restano verbatim nell'HTML e la sintassi non è attiva.
+     *
+     * @return array<string, string>
+     */
+    public function mailTemplateData(): array
+    {
+        return array_map(
+            static fn (string $value): string => EmailMarkdownSanitizer::plain($value),
+            $this->emailTemplateData(),
         );
     }
 

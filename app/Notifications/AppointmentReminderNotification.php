@@ -31,7 +31,7 @@ class AppointmentReminderNotification extends BaseAppointmentNotification
         return (new MailMessage)
             ->subject('Promemoria appuntamento')
             ->markdown('emails.appointments.reminder', [
-                ...$this->emailTemplateData(),
+                ...$this->mailTemplateData(),
                 'quando' => $this->whenLabel(),
             ]);
     }

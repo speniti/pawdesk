@@ -24,6 +24,6 @@ class AppointmentCompletedNotification extends BaseAppointmentNotification
     {
         return (new MailMessage)
             ->subject('Appuntamento completato')
-            ->markdown('emails.appointments.completed', $this->emailTemplateData());
+            ->markdown('emails.appointments.completed', $this->mailTemplateData());
     }
 }

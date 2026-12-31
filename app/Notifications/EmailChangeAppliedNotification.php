@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Support\EmailMarkdownSanitizer;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -30,7 +31,7 @@ class EmailChangeAppliedNotification extends Notification
             ->subject('Il cambio email del tuo account PawDesk è stato completato')
             ->greeting('Ciao!')
             ->line("La modifica dell'indirizzo email del tuo account PawDesk è stata confermata.")
-            ->line(sprintf("L'account ora usa l'indirizzo %s: da ora le email dell'account arrivano a quel mailbox.", $this->newEmail))
+            ->line(sprintf("L'account ora usa l'indirizzo %s: da ora le email dell'account arrivano a quel mailbox.", EmailMarkdownSanitizer::plain($this->newEmail)))
             ->line('Se non sei stato tu a confermare il cambio, contatta il supporto immediatamente.');
     }
 

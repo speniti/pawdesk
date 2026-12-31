@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Services\PendingEmailService;
+use App\Support\EmailMarkdownSanitizer;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -36,7 +37,7 @@ class EmailChangeNoticeNotification extends Notification
             ->subject('Richiesta di cambio email del tuo account PawDesk')
             ->greeting('Ciao!')
             ->line("È stata richiesta la modifica dell'indirizzo email del tuo account PawDesk.")
-            ->line(sprintf('Il nuovo indirizzo indicato è %s.', $this->newEmail))
+            ->line(sprintf('Il nuovo indirizzo indicato è %s.', EmailMarkdownSanitizer::plain($this->newEmail)))
             ->line("Dopo la conferma, l'accesso avverrà tramite il nuovo indirizzo e questo indirizzo non riceverà più le email dell'account.")
             ->line(sprintf(
                 'La richiesta scade da sola dopo %d minuti; se vuoi bloccarla subito, annullala con il pulsante qui sotto.',

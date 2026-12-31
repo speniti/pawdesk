@@ -24,6 +24,6 @@ class AppointmentCancelledNotification extends BaseAppointmentNotification
     {
         return (new MailMessage)
             ->subject('Appuntamento cancellato')
-            ->markdown('emails.appointments.cancelled', $this->emailTemplateData());
+            ->markdown('emails.appointments.cancelled', $this->mailTemplateData());
     }
 }

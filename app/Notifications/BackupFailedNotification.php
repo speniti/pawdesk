@@ -22,6 +22,10 @@ class BackupFailedNotification extends Notification
             ->error()
             ->subject('PawDesk: backup del database fallito')
             ->greeting('Il backup notturno del database è fallito.')
+            // Il reason è un messaggio di eccezione di sistema (non input
+            // utente) verso destinatari interni: esentato dalla
+            // sanitizzazione #290. Se mai vi instradasse contenuto
+            // user-controlled, passarlo per EmailMarkdownSanitizer.
             ->line('Motivo: '.$this->reason)
             ->line('Controlla i log del container scheduler e, a sistema ripristinato, verifica il flusso con: php artisan db:snapshot --verify-only.')
             ->line('Il backup del volume su R2 resta attivo, ma senza snapshot verificati la copia potrebbe non essere ripristinabile.');

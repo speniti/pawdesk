@@ -6,6 +6,7 @@ namespace App\Notifications;
 
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\EmailMarkdownSanitizer;
 use Filament\Facades\Filament;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -83,11 +84,18 @@ class AdminDemotedNotification extends Notification implements ShouldQueue
     {
         $tenantName = $this->tenant->name;
 
+        // Stessa disciplina di AdminGrantedNotification: body via
+        // Markdown::parse → sanificazione #290 sul solo body.
+        $actorName = EmailMarkdownSanitizer::plain($this->actor->name);
+        $actorEmail = EmailMarkdownSanitizer::plain($this->actor->email);
+        $targetEmail = EmailMarkdownSanitizer::plain($this->target->email);
+        $tenantBodyName = EmailMarkdownSanitizer::plain($tenantName);
+
         return (new MailMessage)
             ->subject("Revoca ruolo Admin nel salone {$tenantName}")
             ->greeting('Ciao!')
-            ->line("{$this->actor->name} ({$this->actor->email}) ha revocato il ruolo Admin a {$this->target->email} nel salone {$tenantName}.")
-            ->line("L'account {$this->target->email} mantiene l'accesso al salone come Operatore.")
+            ->line("{$actorName} ({$actorEmail}) ha revocato il ruolo Admin a {$targetEmail} nel salone {$tenantBodyName}.")
+            ->line("L'account {$targetEmail} mantiene l'accesso al salone come Operatore.")
             ->line('Se NON riconosci questa operazione, avvisa subito gli altri Admin e verifica gli accessi del salone.')
             ->line('Data e ora: '.now()->format('d/m/Y H:i').'.');
     }
