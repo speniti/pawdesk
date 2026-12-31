@@ -13,9 +13,11 @@ use Filament\Resources\Pages\CreateRecord;
  * customers page records anagraphic data only — the pet and the first
  * appointment belong to the first-visit wizard that the calendar toolbar
  * mounts (FirstVisitWizard). This is the pre-M4 page with one deliberate
- * addition: the address cast mirrors the wizard's crafted-request guard
- * (is_array + Arr::only of the nine keys the AddressInfoSynth hydrate
- * applies), so the two creation surfaces cannot drift on that vector.
+ * addition: the address normalization goes through AddressState (the same
+ * source the form rule validates with), in the structured-only variant
+ * shared with the wizard — a string in the state is forged, because the
+ * geocoder selects in structured mode — so the two creation surfaces
+ * cannot drift on that vector.
  */
 class CreateCustomer extends CreateRecord
 {

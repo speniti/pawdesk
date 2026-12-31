@@ -57,10 +57,12 @@ final class AddressState
 
     /**
      * Il valore per la colonna nelle superfici dove la stringa è uno state
-     * legittimo (create/edit/inline: l'utente può digitarla nel campo).
-     * L'array structured viene stringificato via AddressInfo, ogni altro
-     * state (empty array, shape malformata, non-array non-string) degrada
-     * a null — un 500 o un junk-write json-encoded non sono mai un esito.
+     * legittimo (edit e inline booking: la stringa da DB o digitata a
+     * mano). L'array structured viene stringificato via AddressInfo, ogni
+     * altro state (empty array, shape malformata, non-array non-string)
+     * degrada a null — un 500 o un junk-write json-encoded non sono mai
+     * un esito. Le superfici di CREAZIONE (CreateCustomer, wizard) usano
+     * stringifyStructured: lì una stringa nello state è forged.
      */
     public static function stringify(mixed $state): ?string
     {

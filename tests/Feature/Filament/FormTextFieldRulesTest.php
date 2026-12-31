@@ -31,7 +31,9 @@ use Livewire\Livewire;
  * NON gode della implicita (estende Field direttamente): lo state legitimo
  * è doppio (stringa o array structured del JS) e la rule del form accetta
  * entrambi — il craft non-array è respinto, l'array non arriva mai al
- * model grazie ai guard dei mutatori (CreateCustomer, wizard, EditCustomer).
+ * model grazie alla normalizzazione condivisa AddressState usata da OGNI
+ * mutatore che scrive il campo: CreateCustomer, FirstVisitWizard,
+ * EditCustomer e l'inline creation di AppointmentForm.
  *
  * #317 (newline nei nomi): VERO difetto — un nome multilinea con «\n#
  * heading» segnava l'injection block-level residua della #290 (cosmetica,
@@ -212,9 +214,9 @@ test('the inline booking creation normalizes the geocoder structured state', fun
 
 test('a crafted address array cannot reach the model on edit', function () {
     // L'edit NON aveva il guard del mutator: senza di lui un array nello
-    // state (structured o craftato) arrivava al model con una
-    // QueryException (#279) — l'unica superficie dove il difetto era
-    // effettivo, CreateCustomer/FirstVisitWizard hanno il loro guard.
+    // state (structured o craftato) attraversava il save — all'UPDATE la
+    // grammar json-encoda i binding array IN SILENZIO (junk-write
+    // '["x"]' nella colonna), la QueryException esiste solo all'INSERT.
     // Con il guard il craft si stringifica a stringa vuota e il save passa.
     bootFilamentPanelAs($this->admin, $this->tenant);
 
@@ -229,6 +231,48 @@ test('a crafted address array cannot reach the model on edit', function () {
         ->assertNotified();
 
     expect($customer->refresh()->address)->toBe('');
+});
+
+test('a legitimate address string on edit is stored verbatim', function () {
+    // La variante stringify (non structured-only) dell'edit: la stringa
+    // dello state (da DB o digitata) è legittima e passa invariata — pin
+    // contro la regressione stringifyStructured su questa superficie.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $customer = Customer::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'address' => 'Via Roma 1, 20121 Milano MI',
+    ]);
+
+    Livewire::test(EditCustomer::class, ['record' => $customer->id])
+        ->fillForm(['address' => 'Via Nuova 2, 20121 Milano MI'])
+        ->call('save')
+        ->assertNotified();
+
+    expect($customer->refresh()->address)->toBe('Via Nuova 2, 20121 Milano MI');
+});
+
+test('a legitimate address string on the inline booking is stored verbatim', function () {
+    // Pin specularo per l'inline booking: la stringa legittima digitata
+    // nella modale resta nella colonna (le superfici di creazione
+    // CreateCustomer/wizard invece la droppano come forged).
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->mountAction('create')
+        ->mountAction(TestAction::make('createOption')->schemaComponent('customer_id'))
+        ->fillForm([
+            'first_name' => 'Mario',
+            'last_name' => 'Rossi',
+            'email' => 'mario.rossi@example.com',
+            'phone' => '+393331234567',
+            'address' => 'Via Digitata a Mano 5',
+        ])
+        ->callMountedAction();
+
+    expect(Customer::query()->first())
+        ->not->toBeNull()
+        ->address->toBe('Via Digitata a Mano 5');
 });
 
 test('names reject newline payloads with a validation error', function () {
