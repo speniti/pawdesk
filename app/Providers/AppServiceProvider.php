@@ -22,7 +22,11 @@ class AppServiceProvider extends ServiceProvider
     {
         // Strict ovunque (#216): il lazy load silenzioso nascondeva gli N+1
         // esattamente dove pesano di più — la violazione è una violazione
-        // anche in produzione, non un dettaglio da perdonare.
+        // anche in produzione, non un dettaglio da perdonare. Caveat
+        // framework (re-review r3): Eloquent::hydrate imposta la flag di
+        // istanza solo su risultati multi-riga — i modelli idratati da
+        // first()/find() (route binding, worker deserializzato) restano
+        // permissivi finché il quirk upstream esiste.
         Model::preventLazyLoading();
 
         // Named limiter for the magic-link send path: Login::authenticate()
