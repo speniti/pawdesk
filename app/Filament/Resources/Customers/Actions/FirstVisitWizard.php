@@ -12,6 +12,7 @@ use App\Models\Customer;
 use App\Models\Pet;
 use App\Models\Tenant;
 use App\Services\AppointmentBookingService;
+use App\Support\AddressState;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
@@ -23,12 +24,10 @@ use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Livewire\Component;
 use Peniti\FilamentCalendar\Widgets\Calendar;
-use Peniti\FilamentMapbox\Geocoder\AddressInfo;
 
 /**
  * The first-visit wizard (M4, #240) as a slide-over action (rework ruling
@@ -269,17 +268,13 @@ class FirstVisitWizard extends Action
             $customer->tenant_id = $tenant->id;
 
             // The geocoder synth produces an array state, but a crafted
-            // request can put anything under the key: the same Arr::only of
-            // the nine known keys the synth's own hydrate applies
-            // (AddressInfoSynth::hydrate) keeps unknown keys out of the
-            // splat, and a non-array degrades to a skip instead of a 500
-            // (which would roll back but still surface as an error page).
-            if (is_array($data['address'] ?? null) && $data['address'] !== []) {
-                $customer->address = (string) new AddressInfo(...Arr::only($data['address'], [
-                    'placeName', 'address', 'houseNumber', 'street',
-                    'postcode', 'place', 'region', 'country', 'coords',
-                ]));
-            }
+            // request can put anything under the key (#279): AddressState
+            // è la stessa fonte della rule del form — le shape malformate
+            // degradano a null (skip), mai a un 500 che farebbe rollback
+            // della transazione uscendo comunque come error page. La
+            // variante structured-only rispetta il pin del wizard: una
+            // stringa nello state non è mai input atteso qui.
+            $customer->address = AddressState::stringifyStructured($data['address'] ?? null);
 
             $customer->save();
 

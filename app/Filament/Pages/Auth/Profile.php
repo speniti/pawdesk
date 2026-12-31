@@ -83,6 +83,19 @@ class Profile extends EditProfile
 
         assert($emailFormComponent instanceof TextInput);
 
+        // Il nome finisce nelle email di detection admin (#160), interpolate
+        // per markdown (#290): il componente vendor (required + maxLength,
+        // EditProfile::getNameFormComponent) non vieta i newline — il
+        // Profilo è l'unico ingresso del name utente fuori dal form Utenti,
+        // qui va chiuso anche lui (#317). Il vendor tipa il ritorno come
+        // Component: assert per il narrowing richiesto da phpstan, come per
+        // l'email sotto.
+        $nameFormComponent = $this->getNameFormComponent();
+
+        assert($nameFormComponent instanceof TextInput);
+
+        $nameFormComponent->notRegex('/[\r\n]/');
+
         // Campi IMPILATI uno sotto l'altro (richiesta titolare
         // 01/12/2026): niente colonne. La Section "Dati personali" che
         // incornicia questi campi vive in content() — così è costruita
@@ -90,7 +103,7 @@ class Profile extends EditProfile
         return $schema
             ->components([
                 ...EmailChangeSchema::callout($this->resolvedUser()),
-                $this->getNameFormComponent(),
+                $nameFormComponent,
                 $emailFormComponent
                     // Sola lettura (#159): disabled è solo client-side, quindi
                     // dehydrated(false) esclude l'email anche dallo stato

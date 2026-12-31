@@ -32,6 +32,8 @@ class ServiceForm
                             ->label('Nome')
                             ->required()
                             ->maxLength(255)
+                            // Nomi interpolati nelle email (#290): newline vietati (#317).
+                            ->notRegex('/[\r\n]/')
                             ->columnSpanFull(),
 
                         Textarea::make('description')

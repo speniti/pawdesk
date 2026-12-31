@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Customers\Schemas;
 
+use App\Support\AddressState;
 use App\Support\DialCodes;
 use App\Support\PhoneNumber;
 use Closure;
@@ -97,8 +98,21 @@ class CustomerForm
 
     private static function addressComponent(): Field
     {
+        // Il Geocoder del plugin estende Field direttamente: NON gode della
+        // textualState() implicita che il vendor applica a TextInput e
+        // Textarea (#279). Lo state legitimo è DOPPIO: stringa (da DB
+        // sull'edit) o array structured (il JS del geocoder scrive
+        // l'oggetto indirizzo alla selezione, anche su un record con
+        // address NULL). La rule valida la stringificabilità con la
+        // STESSA logica dei mutatori (AddressState): le shape malformate
+        // falliscono in validazione, mai al model.
         return Geocoder::make('address')
             ->label('Indirizzo')
+            ->rule(static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail): void {
+                if (! AddressState::isNormalizable($value)) {
+                    $fail("L'indirizzo deve essere una stringa o un indirizzo geocodificato.");
+                }
+            })
             ->country('it')
             ->prefixIcon(Heroicon::OutlinedMap)
             ->columnSpanFull();
@@ -128,7 +142,11 @@ class CustomerForm
         return TextInput::make('first_name')
             ->label('Nome')
             ->required()
-            ->maxLength(255);
+            ->maxLength(255)
+            // I nomi finiscono interpolati nelle email (#290): un newline
+            // segnerebbe un heading/lista block-level nel body — chiudo alla
+            // fonte la classe residua cosmetica (#317).
+            ->notRegex('/[\r\n]/');
     }
 
     private static function lastNameComponent(): Field
@@ -136,7 +154,8 @@ class CustomerForm
         return TextInput::make('last_name')
             ->label('Cognome')
             ->required()
-            ->maxLength(255);
+            ->maxLength(255)
+            ->notRegex('/[\r\n]/');
     }
 
     private static function notesComponent(): Field

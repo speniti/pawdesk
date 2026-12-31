@@ -454,6 +454,43 @@ test('stray crafted state keys never reach the writes', function () {
         ->tenant_id->toBe($this->tenant->id);
 });
 
+test('the geocoder structured state is stringified by the wizard save', function () {
+    // Il guard del wizard (#279, AddressState::stringifyStructured) deve
+    // stringificare lo state structured legittimo del geocoder: senza il
+    // guard l'indirizzo selezionato viene droppato in silenzio (il craft
+    // testato nel test precedente resta comunque uno skip).
+    ($this->boot)();
+
+    Livewire::test(AppointmentCalendar::class)
+        ->mountAction('newCustomer')
+        ->fillForm([
+            'first_name' => 'Greta',
+            'last_name' => 'Bianchi',
+            'phone' => '+39 333 999 1010',
+            'name' => 'Nala',
+            'species' => Species::Dog->value,
+            'size' => Size::Small->value,
+        ])
+        ->set('mountedActions.0.data.address', [
+            'placeName' => 'Via Roma 1, 20121 Milano MI',
+            'address' => 'Via Roma 1',
+            'houseNumber' => '1',
+            'street' => 'Via Roma',
+            'postcode' => '20121',
+            'place' => 'Milano',
+            'region' => 'Lombardia',
+            'country' => 'Italia',
+            'coords' => [45, 9],
+        ])
+        ->callMountedAction()
+        ->assertHasNoFormErrors();
+
+    $customer = Customer::query()->where('last_name', 'Bianchi')->first();
+
+    expect($customer)->not->toBeNull()
+        ->address->toBe('Via Roma 1, 20121 Milano MI');
+});
+
 test('the save allowlist ignores stray keys even when they reach it', function () {
     ($this->boot)();
 

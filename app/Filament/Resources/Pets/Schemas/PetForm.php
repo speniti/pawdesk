@@ -113,7 +113,9 @@ class PetForm
             'name' => TextInput::make('name')
                 ->label('Nome')
                 ->required()
-                ->maxLength(255),
+                ->maxLength(255)
+                // Nomi interpolati nelle email (#290): newline vietati (#317).
+                ->notRegex('/[\r\n]/'),
 
             'species' => Select::make('species')
                 ->label('Specie')
