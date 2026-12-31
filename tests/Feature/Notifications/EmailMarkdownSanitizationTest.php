@@ -27,8 +27,10 @@ use Illuminate\Mail\Markdown;
  *
  * I marker negativi guardano il SOLO payload (href/src sull'host canarino):
  * «<a href»/«<img» generici vacuiano perché il tema mail li contiene
- * sempre (header, logo). I tag di emphasis si cercano come prefisso «<em»
- * — l'inliner CSS aggiunge attributi a ogni tag (mai «<em>» letterale).
+ * sempre (header, logo), e i tag letterali vacuiano per gli attributi
+ * inline dell'inliner. La discriminante contro i mutanti del charset è il
+ * VERBATIM: se la sintassi si attivasse (emphasis, code, image, pipe in
+ * cella), il testo letterale sparisce dal rendering.
  */
 function createMarkdownInjectionAppointment(Tenant $tenant): Appointment
 {
@@ -61,7 +63,10 @@ test('appointment email keeps markdown-injected names as inert text', function (
     $rendered = (string) $notification->toMail($appointment->customer)->render();
 
     // Nessun link e nessuna immagine realizzati dal payload, da nessun
-    // campo anagrafico (l'immagine copre il mutante «! non escapato»).
+    // campo anagrafico. La guard src= è difesa generica per un payload
+    // immagine futuro: il mutante «! non escapato» è benigno per
+    // costruzione del CommonMark — l'escape di [ ] ( ) da solo tiene
+    // inerti link e immagini.
     expect($rendered)->not->toContain('href="https://evil.example"')
         ->and($rendered)->not->toContain('src="https://evil.example"');
 
@@ -137,9 +142,11 @@ test('detection emails keep markdown-injected user data as inert text', function
 
 test('email change emails keep markdown-injected addresses as inert text', function () {
     // I char del set attivo sono attext RFC-validi nella local part
-    // («x`y|z@example.com» passa la validation email): il newEmail è input
-    // utente reale, interpolato nel body di notice e applied.
-    $newEmail = 'x`y|z*w@example.com';
+    // («x`y`z*w@example.com» passa la validation email): il newEmail è
+    // input utente reale, interpolato nel body di notice e applied. Il
+    // backtick è appaiato: sotto il mutante drop-backtick il code span si
+    // attiva e il verbatim sparisce.
+    $newEmail = 'x`y`z*w@example.com';
 
     $notice = (string) (new EmailChangeNoticeNotification($newEmail, 'https://example.com/cancel'))
         ->toMail(User::factory()->create())
@@ -150,9 +157,9 @@ test('email change emails keep markdown-injected addresses as inert text', funct
         ->render();
 
     expect($notice)->not->toContain('<code')
-        ->and($notice)->toContain('x`y|z*w@example.com')
+        ->and($notice)->toContain('x`y`z*w@example.com')
         ->and($applied)->not->toContain('<code')
-        ->and($applied)->toContain('x`y|z*w@example.com');
+        ->and($applied)->toContain('x`y`z*w@example.com');
 });
 
 test('legitimate punctuation in names survives verbatim without markdown rendering', function () {
@@ -161,23 +168,30 @@ test('legitimate punctuation in names survives verbatim without markdown renderi
         'last_name' => 'Lenny (Sons) *Sgray*',
     ]);
     $pet = Pet::factory()->for($customer)->for($tenant)->create([
-        // Emphasis a bordo parola, inline code e pipe in cella: i mutanti
-        // «charset ridotto» (drop _/`/|) emergono solo da questo payload.
-        'name' => 'Fido _sub_ `cmd` |col|',
+        // Emphasis a bordo parola e inline code: i mutanti «charset
+        // ridotto» (drop _/`) emergono solo da questo payload.
+        'name' => 'Fido _sub_ `cmd`',
+    ]);
+    $service = Service::factory()->for($tenant)->create([
+        // La pipe interpolata in una CELLA REALE di mail::table è l'unico
+        // modo di uccidere il mutante «drop |»: in paragrafo sarebbe inerte.
+        'name' => 'Toelettatura | Extra',
     ]);
 
-    $rendered = (string) (new AppointmentRequestedNotification(
-        Appointment::factory()->create([
-            'tenant_id' => $tenant->id,
-            'customer_id' => $customer->id,
-            'pet_id' => $pet->id,
-        ])
-    ))->toMail($customer)->render();
+    $appointment = Appointment::factory()->create([
+        'tenant_id' => $tenant->id,
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+    ]);
+    $appointment->services()->attach($service, ['applied_price' => 3000, 'duration_minutes' => 30]);
 
-    // Emphasis, code span e pipe non attivi: i caratteri sono testo, non
-    // sintassi. I negativi sui tag generici (<em>/<strong>) vacuiano — il
-    // template stesso usa **{{ $salone_nome }}** — la discriminante è il
-    // verbatim: se la sintassi si attivasse, il testo letterale sparisce.
+    $rendered = (string) (new AppointmentRequestedNotification($appointment))
+        ->toMail($customer)
+        ->render();
+
+    // Emphasis e code span non attivi; la tabella dei dettagli resta a 2
+    // colonne con la pipe letterale nella cella dei servizi.
     expect($rendered)->toContain('Lenny (Sons) *Sgray*')
-        ->and($rendered)->toContain('Fido _sub_ `cmd` |col|');
+        ->and($rendered)->toContain('Fido _sub_ `cmd`')
+        ->and($rendered)->toContain('Toelettatura | Extra');
 });
