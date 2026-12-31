@@ -76,26 +76,43 @@ test('the per-pr ci npm job stays prod-only by ruling', function () {
 test('the per-pr docker job scans the production image with trivy', function () {
     // #286: nessuno scansionava l'immagine docker — il job fa solo la build
     // e security-audit.yml copre solo composer. Trivy va pinato a digest
-    // come le altre action (#74) e scansiona l'immagine che il job stesso
-    // ha appena buildata.
+    // come le altre action (#74), alla versione 0.77.0 del probe ruling
+    // (il default bundled della action è 0.70.0: probe e CI
+    // apples-to-apples) e scansiona l'immagine che il job stesso ha
+    // appena buildata. scanners esplicito (vuln,secret): il default della
+    // CLI include il secret scan — rete gratuita su un COPY . . — pinnato
+    // perché un cambio di default tra versioni non alteri il comportamento
+    // in silenzio.
     $ci = file_get_contents(base_path('.github/workflows/ci.yml'));
     expect($ci)->toBeString();
 
     expect(preg_match('/aquasecurity\/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0\.36\.0/m', $ci))->toBe(1)
+        ->and(preg_match('/version: v0\.77\.0/m', $ci))->toBe(1)
         ->and(preg_match('/image-ref: pawdesk-ci:\$\{\{ github\.sha \}\}/m', $ci))->toBe(1)
-        ->and(preg_match('/severity: HIGH,CRITICAL/m', $ci))->toBe(1);
+        ->and(preg_match('/severity: HIGH,CRITICAL/m', $ci))->toBe(1)
+        ->and(preg_match('/scanners: vuln,secret/m', $ci))->toBe(1)
+        ->and(preg_match('/ignore-unfixed: true/m', $ci))->toBe(1)
+        // La build carica il tag nel local store: no-op col docker driver,
+        // correttiva se il builder diventa container driver (altrimenti lo
+        // scan troverebbe solo l'immagine su docker.io).
+        ->and(preg_match('/docker buildx build --target production --load /m', $ci))->toBe(1);
 });
 
 test('the trivy scan stays report-only by probe ruling', function () {
     // Ruling #286 (probe 31/12/2026): la base al digest pinnato porta 277
-    // HIGH + 2 CRITICAL con fix disponibile (271 debian 13.8 + 6 golang
-    // frankenphp; i CRITICAL su linux-libc-dev headers, fix upstream) —
-    // una policy bloccante rosserebbe la CI fuori dal controllo del repo.
-    // Report-only al debutto: NESSUN exit-code nel job (la transizione a
-    // bloccante è la #320) e gli unfixed restano filtrati.
+    // finding con fix disponibile — 275 HIGH + 2 CRITICAL (271 debian
+    // 13.8 + 6 golang frankenphp; i CRITICAL su linux-libc-dev headers,
+    // fix upstream) — una policy bloccante rosserebbe la CI fuori dal
+    // controllo del repo. Report-only al debutto: NESSUN exit-code nel
+    // job docker (la transizione a bloccante è la #320) e gli unfixed
+    // restano filtrati.
     $ci = file_get_contents(base_path('.github/workflows/ci.yml'));
     expect($ci)->toBeString();
 
     expect(preg_match('/ignore-unfixed: true/m', $ci))->toBe(1)
-        ->and($ci)->not->toContain('exit-code: 1');
+        // Il pin è sul job docker, non sul file intero: un futuro job con
+        // un exit-code legittimo non deve rompere il guard, e la forma
+        // quotata ('1') deve contare come policy bloccante.
+        ->and(mb_substr($ci, (int) mb_strpos($ci, '  docker:')))
+        ->not->toMatch("/exit-code:\s*'?\d+'?\s*\$/m");
 });
