@@ -17,8 +17,8 @@ class ServiceSeeder extends Seeder
     {
         $services = [];
 
-        $services['bagnetto'] = Service::firstOrCreate(
-            ['tenant_id' => $tenant->id, 'name' => 'Bagnetto Completo'],
+        $services['bagnetto'] = $tenant->services()->firstOrCreate(
+            ['name' => 'Bagnetto Completo'],
             [
                 'description' => 'Bagno completo con shampoo e asciugatura',
                 'category' => 'bath',
@@ -36,8 +36,8 @@ class ServiceSeeder extends Seeder
             ],
         );
 
-        $services['toelettatura'] = Service::firstOrCreate(
-            ['tenant_id' => $tenant->id, 'name' => 'Toelettatura Completa'],
+        $services['toelettatura'] = $tenant->services()->firstOrCreate(
+            ['name' => 'Toelettatura Completa'],
             [
                 'description' => 'Toelettatura completa con taglio e styling',
                 'category' => 'grooming',
@@ -54,8 +54,8 @@ class ServiceSeeder extends Seeder
             ],
         );
 
-        $services['taglio_unghie'] = Service::firstOrCreate(
-            ['tenant_id' => $tenant->id, 'name' => 'Taglio Unghie'],
+        $services['taglio_unghie'] = $tenant->services()->firstOrCreate(
+            ['name' => 'Taglio Unghie'],
             [
                 'description' => 'Taglio e limatura unghie',
                 'category' => 'trimming',
@@ -67,8 +67,8 @@ class ServiceSeeder extends Seeder
             ],
         );
 
-        $services['pulizia_orecchie'] = Service::firstOrCreate(
-            ['tenant_id' => $tenant->id, 'name' => 'Pulizia Orecchie'],
+        $services['pulizia_orecchie'] = $tenant->services()->firstOrCreate(
+            ['name' => 'Pulizia Orecchie'],
             [
                 'description' => 'Pulizia e controllo orecchie',
                 'category' => 'wellness',
@@ -80,8 +80,8 @@ class ServiceSeeder extends Seeder
             ],
         );
 
-        $services['antiparassitario'] = Service::firstOrCreate(
-            ['tenant_id' => $tenant->id, 'name' => 'Trattamento Antiparassitario'],
+        $services['antiparassitario'] = $tenant->services()->firstOrCreate(
+            ['name' => 'Trattamento Antiparassitario'],
             [
                 'description' => 'Trattamento antiparassitario completo',
                 'category' => 'specialty',
@@ -96,8 +96,8 @@ class ServiceSeeder extends Seeder
             ],
         );
 
-        $services['deshedding'] = Service::firstOrCreate(
-            ['tenant_id' => $tenant->id, 'name' => 'De-shedding'],
+        $services['deshedding'] = $tenant->services()->firstOrCreate(
+            ['name' => 'De-shedding'],
             [
                 'description' => 'Trattamento per rimozione sottopelo',
                 'category' => 'specialty',
@@ -114,8 +114,8 @@ class ServiceSeeder extends Seeder
             ],
         );
 
-        $services['primo_cucciolo'] = Service::firstOrCreate(
-            ['tenant_id' => $tenant->id, 'name' => 'Primo Cucciolo'],
+        $services['primo_cucciolo'] = $tenant->services()->firstOrCreate(
+            ['name' => 'Primo Cucciolo'],
             [
                 'description' => 'Prima esperienza toelettatura per cuccioli',
                 'category' => 'grooming',
