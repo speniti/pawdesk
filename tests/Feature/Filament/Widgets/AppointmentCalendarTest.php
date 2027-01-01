@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Notifications\AppointmentConfirmedNotification;
 use App\Services\AppointmentPriceCalculator;
 use Filament\Forms\Components\Select;
+use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -107,7 +108,9 @@ test('a forged drag-and-drop range is ignored instead of a 500', function (strin
     // nudo — garbage → InvalidFormatException → 500. Override fail-closed:
     // range non interpretabile → nessun cambiamento, nessuna notifica (pin
     // re-review), il calendario si risincronizza per revertire la optimistic
-    // UI.
+    // UI. Il pin è su ENTRAMBI i canali: il fake Laravel copre le
+    // notifiche customer-facing, assertNotNotified la toast Filament di
+    // success() (che gira su NotificationMailbox, invisibile al fake).
     Notification::fake();
 
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
@@ -127,6 +130,7 @@ test('a forged drag-and-drop range is ignored instead of a 500', function (strin
         ->call('edit', $appointment->id, $start, $end, false);
 
     Notification::assertNothingSent();
+    FilamentNotification::assertNotNotified();
 
     expect($appointment->refresh())
         ->start_time->format('Y-m-d H:i')->toBe('2026-06-10 09:00')
