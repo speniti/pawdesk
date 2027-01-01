@@ -16,16 +16,17 @@ use Throwable;
  * Throwable sia tutto il get(): i siti verificati che esercitano get() sono
  * fuori dal controllo app — il run-id degli hook afterStateUpdated
  * (HasState::callAfterStateUpdatedHooks: md5(json_encode(getState()))), le
- * letture $get/getState dalle closure vicine, getOldState, il render
- * (Component passa getState() alla view) e la dehydratation al salvataggio;
- * e su set() un array craftato lancia TypeError/ErrorException (concat),
- * non InvalidFormatException.
+ * letture $get/getState e le injection $state delle closure vicine
+ * (Component::resolveClosureDependencies), getOldState e la dehydratation
+ * al salvataggio; e su set() un array craftato lancia
+ * TypeError/ErrorException (concat), non InvalidFormatException.
  *
  * La validazione e le regole cross-field (afterOrEqual) NON attraversano il
  * cast: girano su raw state e sono già exception-safe nel vendor
- * (mutateStateForValidation cattura Throwable, getDateTime cattura
- * Exception) — il gate al salvataggio resta la regola date del picker e il
- * degrado a null non la sostituisce (prima valida, poi dehydra).
+ * (mutateStateForValidation cattura Throwable; getDateTime — helper del
+ * VALIDATORE Laravel, non di Filament — cattura Exception) — il gate al
+ * salvataggio resta la regola date del picker e il degrado a null non la
+ * sostituisce (prima valida, poi dehydra).
  *
  * Tradeoff dichiarato e consapevole (precedente vendor: mutateStateForValidation
  * fa lo stesso): il catch su Throwable maschera anche un config bug —

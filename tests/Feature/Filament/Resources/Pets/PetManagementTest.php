@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Components\FailClosedDateTimeStateCast;
 use App\Filament\Resources\Pets\Pages\CreatePet;
 use App\Filament\Resources\Pets\Pages\EditPet;
 use App\Filament\Resources\Pets\Pages\ListPets;
@@ -55,8 +56,11 @@ test('date of birth stays a date-only field with the fail-closed cast', function
 
     Livewire::test(CreatePet::class)
         ->assertFormFieldExists('date_of_birth', function (DateTimePicker $field) {
+            $casts = array_map(fn ($cast): string => $cast::class, $field->getDefaultStateCasts());
+
             return ! $field->hasTime()
-                && $field->getInternalFormat() === 'Y-m-d';
+                && $field->getInternalFormat() === 'Y-m-d'
+                && in_array(FailClosedDateTimeStateCast::class, $casts);
         });
 });
 

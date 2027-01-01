@@ -278,10 +278,10 @@ test('a forged start_time skips the end time recalculation without a 500', funct
     // #325: il throw vendor nasce A MONTE di ogni closure app — il run-id
     // degli hook afterStateUpdated legge getState() e DateTimeStateCast::get()
     // non ha rete (probe re-review). Il picker fail-closed nullifica il
-    // garbage prima che raggiunga chiunque: il ricalcolo skippa e
-    // l'errore cade su start_time (required su null). end_time con servizi
-    // selezionati resta dehydrated/validato (->saved() pre-esistente) ma
-    // non-required → nullable → nessun errore su di lui.
+    // garbage nelle LETTURE (run-id, $get); il raw resta nello state e
+    // l'errore cade su start_time per la regola date del vendor sul raw.
+    // end_time con servizi selezionati resta dehydrated/validato (->saved()
+    // pre-esistente) ma non-required → nullable → nessun errore su di lui.
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
     $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
     $service = Service::factory()->create(['tenant_id' => $this->tenant->id]);
