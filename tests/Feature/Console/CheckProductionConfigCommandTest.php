@@ -2,6 +2,13 @@
 
 declare(strict_types=1);
 
+afterEach(function () {
+    // I test TRUSTED_HOSTS scrivono $_ENV e ripuliscono nel corpo: se un
+    // assert fallisce prima dell'unset, l'env lecherebbe nei test a valle
+    // (re-review #197, test-automator).
+    unset($_ENV['TRUSTED_HOSTS']);
+});
+
 test('fails when debug mode is enabled in production', function () {
     $this->app->instance('env', 'production');
     config([
