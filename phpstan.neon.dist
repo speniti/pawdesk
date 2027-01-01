@@ -23,10 +23,11 @@ parameters:
         -
             message: '#^Call to an undefined method Livewire\\Component::(authenticate|fetchEvents|getMountedAction|getMountedTableBulkAction|getTable|getSchema|getTableFiltersForm|getFiltersForm|exportCsv|getAllDaySlot)\(\)\.$#'
             path: tests
-        # Il test del bootstrap confronta il middleware col valore RAW
+        # I test del bootstrap confrontano il middleware col valore RAW
         # dell'ambiente: qui env() è voluto — siamo in un test, il problema
-        # della config:cache non è in gioco (#83). identifier, non message:
-        # robusto a future riformulazioni del testo larastan.
+        # della config:cache non è in gioco (#83). Glob su tutta la famiglia
+        # Trusted* (proxy e host). identifier, non message: robusto a future
+        # riformulazioni del testo larastan.
         -
             identifier: larastan.noEnvCallsOutsideOfConfig
-            path: tests/Feature/Http/TrustedProxiesTest.php
+            path: tests/Feature/Http/Trusted*Test.php
