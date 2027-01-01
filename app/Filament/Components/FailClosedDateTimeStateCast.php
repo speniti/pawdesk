@@ -10,17 +10,27 @@ use Throwable;
 
 /**
  * Wrapper fail-closed del DateTimeStateCast del vendor (#325): get() e set()
- * non lanciano — uno state datetime non interpretabile (request craftata su
- * un campo live, sulla validazione o sul page load dei filtri persistiti)
- * degrada a null invece di una 500. Il vendor protegge set() (cattura
- * InvalidFormatException → null) ma lascia get() senza rete: Carbon::parse
- * diretto su qualunque non-blank non-Carbon (DateTimeStateCast.php:25). I
- * percorsi che esercitano get() sono fuori dal controllo app: il run-id degli
- * hook afterStateUpdated (HasState::callAfterStateUpdatedHooks,
- * md5(json_encode(getState()))) e la lettura delle regole cross-field
- * (afterOrEqual) — con il wrapper tornano null e la superficie procede con
- * il contratto fail-closed (campo richiesto che non valida, ricalcolo
- * skippato, filtro ignorato), mai una 500.
+ * non lanciano — uno state datetime non interpretabile (request craftata)
+ * degrada a null invece di una 500. Il vendor protegge set() solo per
+ * InvalidFormatException (→ null) e lascia senza rete sia gli altri
+ * Throwable sia tutto il get(): i siti verificati che esercitano get() sono
+ * fuori dal controllo app — il run-id degli hook afterStateUpdated
+ * (HasState::callAfterStateUpdatedHooks: md5(json_encode(getState()))), le
+ * letture $get/getState dalle closure vicine, getOldState, il render
+ * (Component passa getState() alla view) e la dehydratation al salvataggio;
+ * e su set() un array craftato lancia TypeError/ErrorException (concat),
+ * non InvalidFormatException.
+ *
+ * La validazione e le regole cross-field (afterOrEqual) NON attraversano il
+ * cast: girano su raw state e sono già exception-safe nel vendor
+ * (mutateStateForValidation cattura Throwable, getDateTime cattura
+ * Exception) — il gate al salvataggio resta la regola date del picker e il
+ * degrado a null non la sostituisce (prima valida, poi dehydra).
+ *
+ * Tradeoff dichiarato e consapevole (precedente vendor: mutateStateForValidation
+ * fa lo stesso): il catch su Throwable maschera anche un config bug —
+ * APP_TIMEZONE invalido lancia "Unknown or bad timezone" su ogni lettura e
+ * qui degrada a null in silenzio invece di 500are rumorosamente.
  */
 final class FailClosedDateTimeStateCast implements StateCast
 {

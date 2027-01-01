@@ -77,12 +77,19 @@ test('appointments appear as events in calendar', function () {
         ->and($event->start->toDateString())->toBe($startTime->toDateString());
 });
 
-test('fetchEvents degrades to no events on a forged range', function (string $start, string $end) {
+test('fetchEvents degrades to no events on a forged range', function (string $start, string $end, bool $seed) {
     // #325: i parametri arrivano dal JS di FullCalendar — una request
     // craftata può mandare qualsiasi stringa. Carbon::parse diretto lancerebbe
     // InvalidFormatException → 500: il range non interpretabile degrada a
     // lista vuota esplicita, mai un bound fantasma ("oggi").
     bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // Il contratto both-or-nothing è pinato SOLO con un appuntamento nel
+    // window del bound legittimo: su DB vuoto anche una regressione
+    // half-range (usa il solo bound parseabile) resterebbe verde.
+    if ($seed) {
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => '2026-06-15 09:00:00']);
+    }
 
     $events = Livewire::test(AppointmentCalendar::class)
         ->instance()
@@ -90,9 +97,9 @@ test('fetchEvents degrades to no events on a forged range', function (string $st
 
     expect($events)->toBe([]);
 })->with([
-    'start malformato' => ['99-99-9999', '2026-06-30T00:00:00+00:00'],
-    'end malformato' => ['2026-06-01T00:00:00+00:00', 'not-a-date'],
-    'entrambi malformati' => ['99-99-9999', '9999-99-99'],
+    'start malformato, end legittimo' => ['99-99-9999', '2026-06-30T00:00:00+00:00', true],
+    'end malformato, start legittimo' => ['2026-06-01T00:00:00+00:00', 'not-a-date', true],
+    'entrambi malformati' => ['99-99-9999', '9999-99-99', false],
 ]);
 
 test('completed and cancelled appointments are not editable', function () {

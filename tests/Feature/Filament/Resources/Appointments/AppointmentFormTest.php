@@ -274,12 +274,14 @@ test('end time is required when no services are selected', function () {
     expect(Appointment::count())->toBe(0);
 });
 
-test('a forged start_time skips the end time recalculation without a 500', function () {
-    // #325: recalculateEndTime corre in afterStateUpdated sullo state della
-    // form — una request craftata può scrivere garbage in start_time.
-    // Carbon::parse diretto lancerebbe InvalidFormatException → 500: il
-    // ricalcolo viene skippato, l'end_time resta a mano all'operatore (campo
-    // enabled e required) e il salvataggio resta bloccato dalla validazione.
+test('a forged start_time skips the end time recalculation without a 500', function (mixed $forgedStartTime) {
+    // #325: il throw vendor nasce A MONTE di ogni closure app — il run-id
+    // degli hook afterStateUpdated legge getState() e DateTimeStateCast::get()
+    // non ha rete (probe re-review). Il picker fail-closed nullifica il
+    // garbage prima che raggiunga chiunque: il ricalcolo skippa e
+    // l'errore cade su start_time (required su null). end_time con servizi
+    // selezionati resta dehydrated/validato (->saved() pre-esistente) ma
+    // non-required → nullable → nessun errore su di lui.
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
     $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
     $service = Service::factory()->create(['tenant_id' => $this->tenant->id]);
@@ -291,14 +293,19 @@ test('a forged start_time skips the end time recalculation without a 500', funct
         ->fillForm([
             'customer_id' => (string) $customer->id,
             'pet_id' => (string) $pet->id,
-            'start_time' => '99-99-9999',
+            'start_time' => $forgedStartTime,
             'services' => [(string) $service->id],
         ])
         ->callMountedAction()
         ->assertHasFormErrors(['start_time']);
 
     expect(Appointment::count())->toBe(0);
-});
+})->with([
+    'stringa malformata' => ['99-99-9999'],
+    // TypeError/ErrorException vector: il vendor set() li lascia passare,
+    // il wrapper li cattura (re-review security).
+    'array forgiato' => [['2026-06-01']],
+]);
 
 test('removing all services keeps the end time editable instead of clearing it', function () {
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
