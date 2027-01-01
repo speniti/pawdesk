@@ -274,6 +274,66 @@ test('end time is required when no services are selected', function () {
     expect(Appointment::count())->toBe(0);
 });
 
+test('a forged start_time skips the end time recalculation without a 500', function (mixed $forgedStartTime) {
+    // #325: il throw vendor nasce A MONTE di ogni closure app — il run-id
+    // degli hook afterStateUpdated legge getState() e DateTimeStateCast::get()
+    // non ha rete (probe re-review). Il picker fail-closed nullifica il
+    // garbage nelle LETTURE (run-id, $get); il raw resta nello state e
+    // l'errore cade su start_time per la regola date del vendor sul raw.
+    // end_time con servizi selezionati resta dehydrated/validato (->saved()
+    // pre-esistente) ma non-required → nullable → nessun errore su di lui.
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+    $service = Service::factory()->create(['tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->mountAction('create')
+        ->fillForm([
+            'customer_id' => (string) $customer->id,
+            'pet_id' => (string) $pet->id,
+            'start_time' => $forgedStartTime,
+            'services' => [(string) $service->id],
+        ])
+        ->callMountedAction()
+        ->assertHasFormErrors(['start_time']);
+
+    expect(Appointment::count())->toBe(0);
+})->with([
+    'stringa malformata' => ['99-99-9999'],
+    // TypeError/ErrorException vector: il vendor set() li lascia passare,
+    // il wrapper li cattura (re-review security).
+    'array forgiato' => [['2026-06-01']],
+]);
+
+test('a crafted end_time with services filled is ignored in favour of the server recalculation', function () {
+    // Ruling #328: ->saved() rimosso — end_time disabled (servizi pieni) non
+    // è più dehydrated: il valore craftato non raggiunge né la validazione né
+    // il salvataggio e l'end_time arriva dal ricalcolo server-side.
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+    $service = Service::factory()->create(['tenant_id' => $this->tenant->id, 'duration_minutes' => 30]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->mountAction('create')
+        ->fillForm([
+            'customer_id' => (string) $customer->id,
+            'pet_id' => (string) $pet->id,
+            'start_time' => now()->addDay()->setTime(10, 0)->format('Y-m-d H:i'),
+            'services' => [(string) $service->id],
+            'end_time' => '99-99-9999',
+        ])
+        ->callMountedAction();
+
+    $appointment = Appointment::query()->latest('id')->first();
+
+    expect($appointment)->not->toBeNull()
+        ->and($appointment->end_time->format('H:i'))->toBe('10:30');
+});
+
 test('removing all services keeps the end time editable instead of clearing it', function () {
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
     $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);

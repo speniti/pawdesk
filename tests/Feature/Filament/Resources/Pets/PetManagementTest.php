@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Components\FailClosedDateTimeStateCast;
 use App\Filament\Resources\Pets\Pages\CreatePet;
 use App\Filament\Resources\Pets\Pages\EditPet;
 use App\Filament\Resources\Pets\Pages\ListPets;
@@ -10,6 +11,7 @@ use App\Models\Customer;
 use App\Models\Pet;
 use App\Models\Tenant;
 use App\Models\User;
+use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\TextInput;
 use Filament\Tables\Filters\SelectFilter;
 use Livewire\Livewire;
@@ -41,6 +43,25 @@ test('the pet essential components keep the shared field order across surfaces',
         // required() silenzioso su questo campo fa fallire questo assert.
         ->and($breed->isRequired())->toBeFalse()
         ->and($breed->getMaxLength())->toBe(255);
+});
+
+test('date of birth stays a date-only field with the fail-closed cast', function () {
+    // Re-review #325: il wrapper del cast NON deve alterare la semantica del
+    // picker. FailClosedDatePicker specchia la relazione vendor
+    // DatePicker→DateTimePicker (hasTime() → false): format Y-m-d, nessun
+    // input ora in UI. Il flip a datetime passerebbe inosservato ai test
+    // funzionali (SQLite permissivo sulla colonna date): questo pin è la
+    // sentinella.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(CreatePet::class)
+        ->assertFormFieldExists('date_of_birth', function (DateTimePicker $field) {
+            $casts = array_map(fn ($cast): string => $cast::class, $field->getDefaultStateCasts());
+
+            return ! $field->hasTime()
+                && $field->getInternalFormat() === 'Y-m-d'
+                && in_array(FailClosedDateTimeStateCast::class, $casts);
+        });
 });
 
 test('admin can create a pet', function () {

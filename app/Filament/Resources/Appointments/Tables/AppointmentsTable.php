@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Appointments\Tables;
 
 use App\Enums\AppointmentStatus;
+use App\Filament\Components\FailClosedDatePicker;
 use App\Filament\Resources\Appointments\AppointmentResource;
-use Filament\Forms\Components\DatePicker;
+use App\Support\PeriodBound;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Carbon;
 
 class AppointmentsTable
 {
@@ -66,22 +66,34 @@ class AppointmentsTable
                 Filter::make('periodo')
                     ->label('Periodo')
                     ->form([
-                        DatePicker::make('dal')
+                        // Fail-closed (#326): lo state del filtro persiste in
+                        // sessione e il fill al page-load attraversa il cast —
+                        // col vendor un bound array craftato lancia
+                        // ErrorException. La query/indicatori restano su
+                        // PeriodBound (#263).
+                        FailClosedDatePicker::make('dal')
                             ->label('Dal'),
-                        DatePicker::make('al')
+                        FailClosedDatePicker::make('al')
                             ->label('Al'),
                     ])
                     ->query(function (Builder $query, array $data): Builder {
-                        if (blank($data['dal'] ?? null) && blank($data['al'] ?? null)) {
+                        // I bound passano da PeriodBound (#263): lo state
+                        // Livewire è input forgiabile e un bound non
+                        // interpretabile degrada a null — ignorato come il
+                        // ramo blank, mai InvalidFormatException o TypeError.
+                        $dal = PeriodBound::parse($data['dal'] ?? null);
+                        $al = PeriodBound::parse($data['al'] ?? null);
+
+                        if ($dal === null && $al === null) {
                             return $query;
                         }
 
-                        if ($data['dal'] ?? null) {
-                            $query->where('start_time', '>=', Carbon::parse($data['dal'])->startOfDay());
+                        if ($dal !== null) {
+                            $query->where('start_time', '>=', $dal->startOfDay());
                         }
 
-                        if ($data['al'] ?? null) {
-                            $query->where('start_time', '<=', Carbon::parse($data['al'])->endOfDay());
+                        if ($al !== null) {
+                            $query->where('start_time', '<=', $al->endOfDay());
                         }
 
                         return $query;
@@ -89,12 +101,15 @@ class AppointmentsTable
                     ->indicateUsing(function (array $data): array {
                         $indicators = [];
 
-                        if ($data['dal'] ?? null) {
-                            $indicators[] = 'Dal '.Carbon::parse($data['dal'])->format('d/m/Y');
+                        $dal = PeriodBound::parse($data['dal'] ?? null);
+                        $al = PeriodBound::parse($data['al'] ?? null);
+
+                        if ($dal !== null) {
+                            $indicators[] = 'Dal '.$dal->format('d/m/Y');
                         }
 
-                        if ($data['al'] ?? null) {
-                            $indicators[] = 'Al '.Carbon::parse($data['al'])->format('d/m/Y');
+                        if ($al !== null) {
+                            $indicators[] = 'Al '.$al->format('d/m/Y');
                         }
 
                         return $indicators;

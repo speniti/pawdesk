@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Notifications\AppointmentConfirmedNotification;
 use App\Services\AppointmentPriceCalculator;
 use Filament\Forms\Components\Select;
+use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -75,6 +76,139 @@ test('appointments appear as events in calendar', function () {
     $event = $events[0];
     expect($event->title)->toBe('Fido - '.$customer->fullName)
         ->and($event->start->toDateString())->toBe($startTime->toDateString());
+});
+
+test('fetchEvents degrades to no events on a forged range', function (string $start, string $end, bool $seed) {
+    // #325: i parametri arrivano dal JS di FullCalendar — una request
+    // craftata può mandare qualsiasi stringa. Carbon::parse diretto lancerebbe
+    // InvalidFormatException → 500: il range non interpretabile degrada a
+    // lista vuota esplicita, mai un bound fantasma ("oggi").
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // Il contratto both-or-nothing è pinato SOLO con un appuntamento nel
+    // window del bound legittimo: su DB vuoto anche una regressione
+    // half-range (usa il solo bound parseabile) resterebbe verde.
+    if ($seed) {
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => '2026-06-15 09:00:00']);
+    }
+
+    $events = Livewire::test(AppointmentCalendar::class)
+        ->instance()
+        ->fetchEvents($start, $end);
+
+    expect($events)->toBe([]);
+})->with([
+    'start malformato, end legittimo' => ['99-99-9999', '2026-06-30T00:00:00+00:00', true],
+    'end malformato, start legittimo' => ['2026-06-01T00:00:00+00:00', 'not-a-date', true],
+    'entrambi malformati' => ['99-99-9999', '9999-99-99', false],
+]);
+
+test('a forged drag-and-drop range is ignored instead of a 500', function (string $start, ?string $end) {
+    // #328: edit() del plugin parsa le stringhe client con Carbon::parse
+    // nudo — garbage → InvalidFormatException → 500. Override fail-closed:
+    // range non interpretabile → nessun cambiamento, nessuna notifica (pin
+    // re-review), il calendario si risincronizza per revertire la optimistic
+    // UI. Il pin è su ENTRAMBI i canali: il fake Laravel copre le
+    // notifiche customer-facing, assertNotNotified la toast Filament di
+    // success() (che gira su NotificationMailbox, invisibile al fake).
+    Notification::fake();
+
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+    $appointment = Appointment::factory()->create([
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+        'tenant_id' => $this->tenant->id,
+        'start_time' => '2026-06-10 09:00:00',
+        'end_time' => '2026-06-10 10:00:00',
+        'status' => AppointmentStatus::Confirmed,
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->call('edit', $appointment->id, $start, $end, false);
+
+    Notification::assertNothingSent();
+    FilamentNotification::assertNotNotified();
+
+    expect($appointment->refresh())
+        ->start_time->format('Y-m-d H:i')->toBe('2026-06-10 09:00')
+        ->and($appointment->end_time->format('Y-m-d H:i'))->toBe('2026-06-10 10:00');
+})->with([
+    'start malformato, end legittimo' => ['99-99-9999', '2026-06-11T10:00:00+00:00'],
+    'end malformato, start legittimo' => ['2026-06-11T09:00:00+00:00', 'not-a-date'],
+]);
+
+test('a crafted drag cannot move a terminal appointment', function (AppointmentStatus $status) {
+    // #329: i flag editable/startEditable degli Event sono solo client —
+    // il guard server-side applica lo stesso contratto alla request
+    // craftata: la timeline di un Completed/Cancelled/NoShow è storico e
+    // non si sposta. Il path modale resta deliberatamente fuori: un
+    // Completed è modificabile via modal per note/prezzi (policy
+    // permissiva + transition rule sullo status), pinnato dal test del
+    // form — la transition rule copre lo STATUS, non la timeline.
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+    $appointment = Appointment::factory()->create([
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+        'tenant_id' => $this->tenant->id,
+        'start_time' => '2026-06-10 09:00:00',
+        'end_time' => '2026-06-10 10:00:00',
+        'status' => $status,
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->call('edit', $appointment->id, '2026-06-11T09:00:00+02:00', '2026-06-11T10:00:00+02:00', false);
+
+    expect($appointment->refresh())
+        ->start_time->format('Y-m-d H:i')->toBe('2026-06-10 09:00')
+        ->and($appointment->end_time->format('Y-m-d H:i'))->toBe('2026-06-10 10:00');
+})->with([
+    'completed' => AppointmentStatus::Completed,
+    'cancelled' => AppointmentStatus::Cancelled,
+    'no show' => AppointmentStatus::NoShow,
+]);
+
+test('the all-day slot is disabled by ruling', function () {
+    // Ruling #328-2: gli appuntamenti non hanno un concetto all-day — il
+    // ramo end-null dell'edit() resta raggiungibile solo da request
+    // craftata.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $component = Livewire::test(AppointmentCalendar::class);
+
+    expect($component->instance()->getAllDaySlot())->toBeFalse();
+});
+
+test('an all-day drag without end preserves the existing end time', function () {
+    // Ruling #328: end null NON scrive null sulla colonna NOT NULL —
+    // conserva l'end esistente: il drag sposta solo l'inizio. Ramo
+    // craft-only da ruling #328-2 (slot all-day disabilitato): il pin resta
+    // il contratto fail-closed per le request craftate.
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+    $appointment = Appointment::factory()->create([
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+        'tenant_id' => $this->tenant->id,
+        'start_time' => '2026-06-10 09:00:00',
+        'end_time' => '2026-06-10 10:00:00',
+        'status' => AppointmentStatus::Confirmed,
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        // Offset +02:00 come il client FullCalendar reale in Europe/Rome.
+        ->call('edit', $appointment->id, '2026-06-11T09:00:00+02:00', null, true);
+
+    expect($appointment->refresh())
+        ->start_time->format('Y-m-d H:i')->toBe('2026-06-11 09:00')
+        ->and($appointment->end_time->format('Y-m-d H:i'))->toBe('2026-06-10 10:00');
 });
 
 test('completed and cancelled appointments are not editable', function () {

@@ -198,6 +198,93 @@ test('the period filter accepts a single bound', function (array $data, string $
     'solo al' => [['al' => '2026-06-30'], '2026-12-20 09:00:00'],
 ]);
 
+test('a malformed period bound is ignored without a 500', function (array $data, string $expectedDate, string $otherDate, string $indicator, ?string $forged) {
+    // #263: come sulla lista appuntamenti — il bound non interpretabile
+    // degrada e viene ignorato, quello legittimo continua a filtrare.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $expected = Treatment::factory()->forAppointment(
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => $expectedDate]),
+    )->create();
+    $other = Treatment::factory()->forAppointment(
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => $otherDate]),
+    )->create();
+
+    $component = Livewire::test(ListTreatments::class)
+        ->filterTable('periodo', data: $data)
+        ->assertSee($indicator);
+
+    // Pin negativo: il bound forgiato non deve mai comparire nella pagina.
+    if ($forged !== null) {
+        $component->assertDontSee($forged);
+    }
+
+    $component
+        ->assertCanSeeTableRecords([$expected])
+        ->assertCanNotSeeTableRecords([$other]);
+})->with([
+    // Direzione dei dati coerente con i bound: "dal" nasconde i record
+    // PRIMA del bound, "al" quelli DOPO (stessa nota del dataset lista
+    // appuntamenti).
+    'dal malformato, al valido' => [['dal' => '99-99-9999', 'al' => '2026-06-30'], '2026-06-10 09:00:00', '2026-12-20 09:00:00', 'Al 30/06/2026', '99-99-9999'],
+    'al malformato, dal valido' => [['dal' => '2026-07-01', 'al' => 'not-a-date'], '2026-12-20 09:00:00', '2026-06-10 09:00:00', 'Dal 01/07/2026', 'not-a-date'],
+    'bound array forgiato, al valido' => [['dal' => ['2026-06-01'], 'al' => '2026-06-30'], '2026-06-10 09:00:00', '2026-12-20 09:00:00', 'Al 30/06/2026', null],
+]);
+
+test('the period filter with only malformed bounds stays inactive', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $june = Treatment::factory()->forAppointment(
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => '2026-06-10 09:00:00']),
+    )->create();
+    $december = Treatment::factory()->forAppointment(
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => '2026-12-20 09:00:00']),
+    )->create();
+
+    Livewire::test(ListTreatments::class)
+        ->filterTable('periodo', data: ['dal' => '99-99-9999', 'al' => '9999-99-99'])
+        ->assertOk()
+        ->assertCanSeeTableRecords([$june, $december]);
+});
+
+test('a persisted array bound survives the page load without a 500', function () {
+    // #326: come sulla lista appuntamenti — lo state forgiato persistito in
+    // sessione 500ava al mount successivo via DateTimeStateCast::set().
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $june = Treatment::factory()->forAppointment(
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => '2026-06-10 09:00:00']),
+    )->create();
+    $december = Treatment::factory()->forAppointment(
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => '2026-12-20 09:00:00']),
+    )->create();
+
+    Livewire::test(ListTreatments::class)
+        ->filterTable('periodo', data: ['dal' => ['2026-06-01'], 'al' => '2026-06-30'])
+        ->assertOk();
+
+    // Il bound array degrada a null, quello legittimo continua a filtrare.
+    Livewire::test(ListTreatments::class)
+        ->assertOk()
+        ->assertCanSeeTableRecords([$june])
+        ->assertCanNotSeeTableRecords([$december]);
+});
+
+test('the filter reset paths survive a crafted array bound without a 500', function () {
+    // #326: mirror del test lista appuntamenti — i path di recupero leggono
+    // lo state via cast DateTimeStateCast::get() senza rete, il vettore
+    // array li 500ava proprio quando l'operatore tentava di ripulire il
+    // filtro rotto.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ListTreatments::class)
+        ->filterTable('periodo', data: ['dal' => ['2026-06-01'], 'al' => '2026-06-30'])
+        ->call('removeTableFilters')
+        ->assertOk()
+        ->call('resetTableFiltersForm')
+        ->assertOk();
+});
+
 test('the customer filter narrows treatments to the selected customer', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 

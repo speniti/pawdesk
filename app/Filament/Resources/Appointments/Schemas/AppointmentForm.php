@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Appointments\Schemas;
 use App\Enums\AppointmentStatus;
 use App\Enums\Coat;
 use App\Enums\Size;
+use App\Filament\Components\FailClosedDateTimePicker;
 use App\Filament\Resources\Customers\Schemas\CustomerForm;
 use App\Filament\Resources\Pets\Schemas\PetForm;
 use App\Models\Appointment;
@@ -17,10 +18,10 @@ use App\Models\Tenant;
 use App\Services\AppointmentPriceCalculator;
 use App\Support\AddressState;
 use App\Support\Money;
+use App\Support\PeriodBound;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Infolists\Components\TextEntry;
@@ -33,7 +34,6 @@ use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class AppointmentForm
@@ -55,7 +55,7 @@ class AppointmentForm
         $tenant = Filament::getTenant();
 
         return [
-            'start_time' => DateTimePicker::make('start_time')
+            'start_time' => FailClosedDateTimePicker::make('start_time')
                 ->label('Inizio')
                 ->required()
                 ->seconds(false)
@@ -64,7 +64,7 @@ class AppointmentForm
                 ->partiallyRenderComponentsAfterStateUpdated(['end_time'])
                 ->default(now()),
 
-            'end_time' => DateTimePicker::make('end_time')
+            'end_time' => FailClosedDateTimePicker::make('end_time')
                 ->label('Fine')
                 ->seconds(false)
                 ->disabled(fn (Get $get): bool => filled($get('services')))
@@ -74,7 +74,17 @@ class AppointmentForm
                 // afterOrEqual, not after: a zero-minute service
                 // makes the computed end coincide with the start.
                 ->afterOrEqual('start_time')
-                ->saved(),
+                // Ruling #328: niente ->saved() — col vendor default un campo
+                // disabled non è dehydrated, quindi l'end_time con servizi
+                // pieni arriva SOLO dal ricalcolo server-side (booking
+                // service in create e using() in edit, copertura della
+                // colonna NOT NULL). Il vendor valida i disabled anche
+                // non-dehydrated (isValidatedWhenNotDehydrated default true):
+                // qui spento, così un valore craftato viene ignorato del
+                // tutto invece di bloccare il salvataggio. A servizi vuoti il
+                // campo è enabled: resta dehydrated e validato in mano
+                // all'operatore.
+                ->validatedWhenNotDehydrated(false),
 
             'services' => Select::make('services')
                 ->label('Servizi')
@@ -347,13 +357,19 @@ class AppointmentForm
 
     private static function recalculateEndTime(Set $set, Get $get): void
     {
-        $start = $get('start_time');
         $serviceIds = $get('services');
+
+        // Un start non interpretabile (state forgiato o rotto) non deve
+        // 500are il worker in afterStateUpdated (#325): il ricalcolo viene
+        // skippato e l'end_time resta a mano all'operatore — stessa scelta
+        // del ramo "no services". Il parse fail-closed è PeriodBound, la
+        // stessa fonte dei filtri (#263).
+        $startTime = PeriodBound::parse($get('start_time'));
 
         // Without services the end is not computable: keep the current value
         // in the operator's hands (the field stays enabled and required)
         // instead of clearing it, which the NOT NULL column would reject.
-        if (! $start || empty($serviceIds)) {
+        if ($startTime === null || empty($serviceIds)) {
             return;
         }
 
@@ -361,7 +377,7 @@ class AppointmentForm
         $services = self::scopedServices($serviceIds);
         $totalMinutes = AppointmentPriceCalculator::totalDuration($services, $pet);
 
-        $set('end_time', Carbon::parse($start)->addMinutes($totalMinutes));
+        $set('end_time', $startTime->addMinutes($totalMinutes));
     }
 
     private static function removeIncompatibleServices(Set $set, Get $get, $petId): void

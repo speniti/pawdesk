@@ -136,6 +136,113 @@ test('the period filter narrows the list with either bound', function (array $da
     ],
 ]);
 
+test('a malformed period bound is ignored without a 500', function (array $data, string $expectedDate, string $otherDate, string $indicator, ?string $forged) {
+    // #263: lo state del filtro è input forgiabile (vendor lo passa RAW
+    // alle closure) — il bound non interpretabile degrada e viene ignorato
+    // come un vuoto, quello legittimo continua a filtrare, l'indicatore
+    // mostra solo i bound validi.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $expected = listAppointment($this->tenant, ['start_time' => Carbon::parse($expectedDate)]);
+    $other = listAppointment($this->tenant, ['start_time' => Carbon::parse($otherDate)]);
+
+    $component = Livewire::test(ListAppointments::class)
+        ->filterTable('periodo', data: $data)
+        ->assertSee($indicator);
+
+    // Pin negativo (re-review test #263): il bound forgiato non deve mai
+    // comparire nella pagina — né come indicatore, né in un value del form.
+    if ($forged !== null) {
+        $component->assertDontSee($forged);
+    }
+
+    $component
+        ->assertCanSeeTableRecords([$expected])
+        ->assertCanNotSeeTableRecords([$other]);
+})->with([
+    // La direzione dei dati rispetta la semantica dei bound: "dal" nasconde
+    // i record PRIMA del bound, "al" quelli DOPO — un caso con il record
+    // "other" dalla parte sbagliata asserirebbe l'impossibile.
+    'dal malformato, al valido' => fn () => [
+        ['dal' => '99-99-9999', 'al' => '2026-06-30'],
+        '2026-06-10 09:00:00',
+        '2026-07-10 09:00:00',
+        'Al 30/06/2026',
+        '99-99-9999',
+    ],
+    'al malformato, dal valido' => fn () => [
+        ['dal' => '2026-07-01', 'al' => 'not-a-date'],
+        '2026-07-10 09:00:00',
+        '2026-06-10 09:00:00',
+        'Dal 01/07/2026',
+        'not-a-date',
+    ],
+    'bound array forgiato, al valido' => fn () => [
+        // Vettore array: intercettato dalla guardia is_string di PeriodBound,
+        // mai dal catch — il catch su Throwable resta secondo strato (difesa
+        // per future mutazioni dello state).
+        ['dal' => ['2026-06-01'], 'al' => '2026-06-30'],
+        '2026-06-10 09:00:00',
+        '2026-07-10 09:00:00',
+        'Al 30/06/2026',
+        // Il vettore non è una stringa: nessun pin negativo su un valore.
+        null,
+    ],
+]);
+
+test('the period filter with only malformed bounds stays inactive', function () {
+    $june = listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-06-10 09:00:00')]);
+    $july = listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-07-10 09:00:00')]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // Stesso esito del ramo blank(): nessun bound sopravvive, il filtro si
+    // spegne e la lista resta completa — non una 500.
+    Livewire::test(ListAppointments::class)
+        ->filterTable('periodo', data: ['dal' => '99-99-9999', 'al' => '9999-99-99'])
+        ->assertOk()
+        ->assertCanSeeTableRecords([$june, $july]);
+});
+
+test('a persisted array bound survives the page load without a 500', function () {
+    // #326: con persistFiltersInSession lo state forgiato resta in sessione
+    // e al mount successivo il fill della form filtri attraversa
+    // DateTimeStateCast::set() — col cast vendor un array lancia
+    // ErrorException (concat) → 500 self-DoS; col picker fail-closed degrada
+    // a null e il filtro si spegne.
+    $june = listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-06-10 09:00:00')]);
+    $july = listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-07-10 09:00:00')]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // 1) craft del filtro: persistFiltersInSession lo scrive in sessione.
+    Livewire::test(ListAppointments::class)
+        ->filterTable('periodo', data: ['dal' => ['2026-06-01'], 'al' => '2026-06-30'])
+        ->assertOk();
+
+    // 2) secondo mount: il fill con lo state persistito è il vettore. Il
+    //    bound array degrada a null (filtro ignorato), quello legittimo
+    //    continua a filtrare — assert più forte di "tutti visibili".
+    Livewire::test(ListAppointments::class)
+        ->assertOk()
+        ->assertCanSeeTableRecords([$june])
+        ->assertCanNotSeeTableRecords([$july]);
+});
+
+test('the filter reset paths survive a crafted array bound without a 500', function () {
+    // #326: i path di recupero (remove/reset) leggono lo state via cast
+    // DateTimeStateCast::get() senza rete — il vettore array li 500ava
+    // proprio quando l'operatore tentava di ripulire il filtro rotto.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ListAppointments::class)
+        ->filterTable('periodo', data: ['dal' => ['2026-06-01'], 'al' => '2026-06-30'])
+        ->call('removeTableFilters')
+        ->assertOk()
+        ->call('resetTableFiltersForm')
+        ->assertOk();
+});
+
 test('the table searches by customer name', function () {
     $customer = Customer::factory()->for($this->tenant)->create(['last_name' => 'Ricercata']);
     $pet = Pet::factory()->for($this->tenant)->for($customer)->create();

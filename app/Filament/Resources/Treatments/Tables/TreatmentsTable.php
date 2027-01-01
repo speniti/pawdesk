@@ -4,14 +4,15 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Treatments\Tables;
 
+use App\Filament\Components\FailClosedDatePicker;
 use App\Filament\Resources\Treatments\TreatmentResource;
 use App\Models\Customer;
 use App\Support\Money;
+use App\Support\PeriodBound;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\DatePicker;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -20,7 +21,6 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Carbon;
 
 class TreatmentsTable
 {
@@ -64,35 +64,48 @@ class TreatmentsTable
                 Filter::make('periodo')
                     ->label('Periodo')
                     ->form([
-                        DatePicker::make('dal')
+                        // Fail-closed (#326): come sulla lista appuntamenti —
+                        // il fill al page-load dello state persistito
+                        // attraversa il cast.
+                        FailClosedDatePicker::make('dal')
                             ->label('Dal'),
-                        DatePicker::make('al')
+                        FailClosedDatePicker::make('al')
                             ->label('Al'),
                     ])
                     ->query(function (Builder $query, array $data): Builder {
-                        if (blank($data['dal'] ?? null) && blank($data['al'] ?? null)) {
+                        // I bound passano da PeriodBound (#263): lo state
+                        // Livewire è input forgiabile e un bound non
+                        // interpretabile degrada a null — ignorato come il
+                        // ramo blank, mai InvalidFormatException o TypeError.
+                        $dal = PeriodBound::parse($data['dal'] ?? null);
+                        $al = PeriodBound::parse($data['al'] ?? null);
+
+                        if ($dal === null && $al === null) {
                             return $query;
                         }
 
-                        return $query->whereHas('appointment', function (Builder $appointment) use ($data): void {
-                            if ($data['dal'] ?? null) {
-                                $appointment->where('start_time', '>=', Carbon::parse($data['dal'])->startOfDay());
+                        return $query->whereHas('appointment', function (Builder $appointment) use ($dal, $al): void {
+                            if ($dal !== null) {
+                                $appointment->where('start_time', '>=', $dal->startOfDay());
                             }
 
-                            if ($data['al'] ?? null) {
-                                $appointment->where('start_time', '<=', Carbon::parse($data['al'])->endOfDay());
+                            if ($al !== null) {
+                                $appointment->where('start_time', '<=', $al->endOfDay());
                             }
                         });
                     })
                     ->indicateUsing(function (array $data): array {
                         $indicators = [];
 
-                        if ($data['dal'] ?? null) {
-                            $indicators[] = 'Dal '.Carbon::parse($data['dal'])->format('d/m/Y');
+                        $dal = PeriodBound::parse($data['dal'] ?? null);
+                        $al = PeriodBound::parse($data['al'] ?? null);
+
+                        if ($dal !== null) {
+                            $indicators[] = 'Dal '.$dal->format('d/m/Y');
                         }
 
-                        if ($data['al'] ?? null) {
-                            $indicators[] = 'Al '.Carbon::parse($data['al'])->format('d/m/Y');
+                        if ($al !== null) {
+                            $indicators[] = 'Al '.$al->format('d/m/Y');
                         }
 
                         return $indicators;

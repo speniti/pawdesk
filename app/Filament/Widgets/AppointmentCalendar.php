@@ -12,6 +12,7 @@ use App\Models\Appointment;
 use App\Models\Pet;
 use App\Models\Tenant;
 use App\Services\AppointmentBookingService;
+use App\Support\PeriodBound;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
@@ -55,14 +56,72 @@ class AppointmentCalendar extends Calendar
 
     protected static ?int $sort = 10;
 
+    /**
+     * Override fail-closed dell'edit() del plugin (#328): il vendor parsa le
+     * stringhe client con Carbon::parse nudo (garbage → InvalidFormatException
+     * → 500) e su end assente scrive end_time null sulla colonna NOT NULL
+     * (QueryException). Qui un range non interpretabile skippa l'update
+     * (nessun cambiamento, nessuna notifica di successo, ma il calendario si
+     * risincronizza per far tornare la optimistic UI alla server-truth) e un
+     * end assente conserva l'end_time esistente — il drag sposta solo
+     * l'inizio. Nota: end='' (che il vendor trattava come assente via
+     * empty()) qui è garbage → skip: più conservativo, nessun flusso
+     * legittimo lo invia. Il ramo end-null è raggiungibile solo da request
+     * craftata: lo slot all-day è disabilitato (ruling #328-2, getAllDaySlot
+     * → false), il client legittimo manda sempre un end.
+     */
+    public function edit(int|string $id, string $start, ?string $end, bool $allDay): void
+    {
+        $rangeStart = PeriodBound::parse($start);
+
+        if ($rangeStart === null) {
+            $this->refreshEvents();
+
+            return;
+        }
+
+        $rangeEnd = null;
+
+        if ($end !== null) {
+            $rangeEnd = PeriodBound::parse($end);
+
+            if ($rangeEnd === null) {
+                $this->refreshEvents();
+
+                return;
+            }
+        }
+
+        $this->updateRecord(
+            $this->resolveRecord($id),
+            $rangeStart->setTimezone(config('app.timezone')),
+            $rangeEnd?->setTimezone(config('app.timezone')),
+            $allDay,
+        );
+
+        $this->refreshEvents();
+        $this->success();
+    }
+
     public function fetchEvents(string $start, string $end): array
     {
+        // Il JS legittimo manda ISO 8601: un range non interpretabile
+        // (request craftata o client rotto) degrada a lista vuota esplicita,
+        // mai una 500 o un bound fantasma "oggi" (#325). Il parse fail-closed
+        // è PeriodBound, la stessa fonte dei filtri (#263).
+        $rangeStart = PeriodBound::parse($start);
+        $rangeEnd = PeriodBound::parse($end);
+
+        if ($rangeStart === null || $rangeEnd === null) {
+            return [];
+        }
+
         /** @var Tenant $tenant */
         $tenant = Filament::getTenant();
 
         $appointments = Appointment::query()
             ->where('tenant_id', $tenant->id)
-            ->whereBetween('start_time', [Carbon::parse($start), Carbon::parse($end)])
+            ->whereBetween('start_time', [$rangeStart, $rangeEnd])
             ->with(['customer', 'pet', 'services'])
             ->get();
 
@@ -75,6 +134,17 @@ class AppointmentCalendar extends Calendar
             editable: $this->isEditable($appointment->status),
             startEditable: $this->isEditable($appointment->status),
         ))->all();
+    }
+
+    /**
+     * Ruling #328-2: gli appuntamenti del salone non hanno un concetto
+     * all-day — lo slot viene spento così il client legittimo non può mai
+     * raggiungere il ramo end-null dell'edit() (che resta fail-closed per le
+     * request craftate).
+     */
+    public function getAllDaySlot(): bool
+    {
+        return false;
     }
 
     public function getBusinessHours(): ?OpeningHours
@@ -278,9 +348,23 @@ class AppointmentCalendar extends Calendar
             return;
         }
 
+        // #329: i flag editable/startEditable degli Event sono solo client
+        // — il guard server-side applica lo stesso contratto alla request
+        // craftata: la timeline di un Completed/Cancelled/NoShow è storico
+        // e non si sposta (il path modale è coperto dalla transition rule,
+        // il drag non cambia status ma sposta la timeline).
+        if (! $this->isEditable($record->status)) {
+            return;
+        }
+
         $record->update([
             'start_time' => $start,
-            'end_time' => $end,
+            // Ruling #328: un drag senza end conserva l'ISTANTE dell'end
+            // esistente invece di scrivere null sulla colonna NOT NULL —
+            // il drag sposta solo l'inizio (la durata cambia). Ramo
+            // raggiungibile solo da request craftata: lo slot all-day è
+            // disabilitato (ruling #328-2).
+            'end_time' => $end ?? $record->end_time,
         ]);
     }
 
