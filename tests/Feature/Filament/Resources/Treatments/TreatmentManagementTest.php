@@ -270,6 +270,21 @@ test('a persisted array bound survives the page load without a 500', function ()
         ->assertCanNotSeeTableRecords([$december]);
 });
 
+test('the filter reset paths survive a crafted array bound without a 500', function () {
+    // #326: mirror del test lista appuntamenti — i path di recupero leggono
+    // lo state via cast DateTimeStateCast::get() senza rete, il vettore
+    // array li 500ava proprio quando l'operatore tentava di ripulire il
+    // filtro rotto.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ListTreatments::class)
+        ->filterTable('periodo', data: ['dal' => ['2026-06-01'], 'al' => '2026-06-30'])
+        ->call('removeTableFilters')
+        ->assertOk()
+        ->call('resetTableFiltersForm')
+        ->assertOk();
+});
+
 test('the customer filter narrows treatments to the selected customer', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 

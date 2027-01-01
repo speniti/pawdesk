@@ -105,7 +105,11 @@ test('fetchEvents degrades to no events on a forged range', function (string $st
 test('a forged drag-and-drop range is ignored instead of a 500', function (string $start, ?string $end) {
     // #328: edit() del plugin parsa le stringhe client con Carbon::parse
     // nudo — garbage → InvalidFormatException → 500. Override fail-closed:
-    // range non interpretabile → nessun cambiamento, nessuna notifica.
+    // range non interpretabile → nessun cambiamento, nessuna notifica (pin
+    // re-review), il calendario si risincronizza per revertire la optimistic
+    // UI.
+    Notification::fake();
+
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
     $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
     $appointment = Appointment::factory()->create([
@@ -122,6 +126,8 @@ test('a forged drag-and-drop range is ignored instead of a 500', function (strin
     Livewire::test(AppointmentCalendar::class)
         ->call('edit', $appointment->id, $start, $end, false);
 
+    Notification::assertNothingSent();
+
     expect($appointment->refresh())
         ->start_time->format('Y-m-d H:i')->toBe('2026-06-10 09:00')
         ->and($appointment->end_time->format('Y-m-d H:i'))->toBe('2026-06-10 10:00');
@@ -130,10 +136,22 @@ test('a forged drag-and-drop range is ignored instead of a 500', function (strin
     'end malformato, start legittimo' => ['2026-06-11T09:00:00+00:00', 'not-a-date'],
 ]);
 
+test('the all-day slot is disabled by ruling', function () {
+    // Ruling #328-2: gli appuntamenti non hanno un concetto all-day — il
+    // ramo end-null dell'edit() resta raggiungibile solo da request
+    // craftata.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $component = Livewire::test(AppointmentCalendar::class);
+
+    expect($component->instance()->getAllDaySlot())->toBeFalse();
+});
+
 test('an all-day drag without end preserves the existing end time', function () {
-    // Ruling #328: end null (drag sullo slot all-day) NON scrive null sulla
-    // colonna NOT NULL — conserva l'end esistente: il drag sposta solo
-    // l'inizio.
+    // Ruling #328: end null NON scrive null sulla colonna NOT NULL —
+    // conserva l'end esistente: il drag sposta solo l'inizio. Ramo
+    // craft-only da ruling #328-2 (slot all-day disabilitato): il pin resta
+    // il contratto fail-closed per le request craftate.
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
     $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
     $appointment = Appointment::factory()->create([

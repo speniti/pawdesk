@@ -61,15 +61,22 @@ class AppointmentCalendar extends Calendar
      * stringhe client con Carbon::parse nudo (garbage → InvalidFormatException
      * → 500) e su end assente scrive end_time null sulla colonna NOT NULL
      * (QueryException). Qui un range non interpretabile skippa l'update
-     * (nessun cambiamento, nessuna notifica di successo) e un end assente
-     * (drag sullo slot all-day) conserva l'end_time esistente — il drag
-     * sposta solo l'inizio.
+     * (nessun cambiamento, nessuna notifica di successo, ma il calendario si
+     * risincronizza per far tornare la optimistic UI alla server-truth) e un
+     * end assente conserva l'end_time esistente — il drag sposta solo
+     * l'inizio. Nota: end='' (che il vendor trattava come assente via
+     * empty()) qui è garbage → skip: più conservativo, nessun flusso
+     * legittimo lo invia. Il ramo end-null è raggiungibile solo da request
+     * craftata: lo slot all-day è disabilitato (ruling #328-2, getAllDaySlot
+     * → false), il client legittimo manda sempre un end.
      */
     public function edit(int|string $id, string $start, ?string $end, bool $allDay): void
     {
         $rangeStart = PeriodBound::parse($start);
 
         if ($rangeStart === null) {
+            $this->refreshEvents();
+
             return;
         }
 
@@ -79,6 +86,8 @@ class AppointmentCalendar extends Calendar
             $rangeEnd = PeriodBound::parse($end);
 
             if ($rangeEnd === null) {
+                $this->refreshEvents();
+
                 return;
             }
         }
@@ -125,6 +134,17 @@ class AppointmentCalendar extends Calendar
             editable: $this->isEditable($appointment->status),
             startEditable: $this->isEditable($appointment->status),
         ))->all();
+    }
+
+    /**
+     * Ruling #328-2: gli appuntamenti del salone non hanno un concetto
+     * all-day — lo slot viene spento così il client legittimo non può mai
+     * raggiungere il ramo end-null dell'edit() (che resta fail-closed per le
+     * request craftate).
+     */
+    public function getAllDaySlot(): bool
+    {
+        return false;
     }
 
     public function getBusinessHours(): ?OpeningHours
@@ -330,8 +350,11 @@ class AppointmentCalendar extends Calendar
 
         $record->update([
             'start_time' => $start,
-            // Ruling #328: un drag senza end (slot all-day) conserva la
-            // durata esistente invece di scrivere null sulla colonna NOT NULL.
+            // Ruling #328: un drag senza end conserva l'ISTANTE dell'end
+            // esistente invece di scrivere null sulla colonna NOT NULL —
+            // il drag sposta solo l'inizio (la durata cambia). Ramo
+            // raggiungibile solo da request craftata: lo slot all-day è
+            // disabilitato (ruling #328-2).
             'end_time' => $end ?? $record->end_time,
         ]);
     }

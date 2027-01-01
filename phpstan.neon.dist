@@ -18,9 +18,10 @@ parameters:
         # Livewire::test() è tipata come Component: gap di stub vendor, nessun
         # fix locale possibile (#83). getFiltersForm ed exportCsv sono metodi
         # reali della pagina (trait HasFiltersForm / metodo pubblico) con lo
-        # stesso gap di stub (#259).
+        # stesso gap di stub (#259). getAllDaySlot è del widget calendario
+        # (override ruling #328-2), stesso gap.
         -
-            message: '#^Call to an undefined method Livewire\\Component::(authenticate|fetchEvents|getMountedAction|getMountedTableBulkAction|getTable|getSchema|getTableFiltersForm|getFiltersForm|exportCsv)\(\)\.$#'
+            message: '#^Call to an undefined method Livewire\\Component::(authenticate|fetchEvents|getMountedAction|getMountedTableBulkAction|getTable|getSchema|getTableFiltersForm|getFiltersForm|exportCsv|getAllDaySlot)\(\)\.$#'
             path: tests
         # Il test del bootstrap confronta il middleware col valore RAW
         # dell'ambiente: qui env() è voluto — siamo in un test, il problema
