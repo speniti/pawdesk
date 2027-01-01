@@ -140,6 +140,32 @@ test('a forged drag-and-drop range is ignored instead of a 500', function (strin
     'end malformato, start legittimo' => ['2026-06-11T09:00:00+00:00', 'not-a-date'],
 ]);
 
+test('a crafted drag cannot move a completed appointment', function () {
+    // #329: i flag editable/startEditable degli Event sono solo client —
+    // il guard server-side applica lo stesso contratto alla request
+    // craftata: la timeline di un Completed/Cancelled/NoShow è storico e
+    // non si sposta.
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+    $appointment = Appointment::factory()->create([
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+        'tenant_id' => $this->tenant->id,
+        'start_time' => '2026-06-10 09:00:00',
+        'end_time' => '2026-06-10 10:00:00',
+        'status' => AppointmentStatus::Completed,
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->call('edit', $appointment->id, '2026-06-11T09:00:00+02:00', '2026-06-11T10:00:00+02:00', false);
+
+    expect($appointment->refresh())
+        ->start_time->format('Y-m-d H:i')->toBe('2026-06-10 09:00')
+        ->and($appointment->end_time->format('Y-m-d H:i'))->toBe('2026-06-10 10:00');
+});
+
 test('the all-day slot is disabled by ruling', function () {
     // Ruling #328-2: gli appuntamenti non hanno un concetto all-day — il
     // ramo end-null dell'edit() resta raggiungibile solo da request

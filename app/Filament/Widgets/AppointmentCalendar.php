@@ -348,6 +348,15 @@ class AppointmentCalendar extends Calendar
             return;
         }
 
+        // #329: i flag editable/startEditable degli Event sono solo client
+        // — il guard server-side applica lo stesso contratto alla request
+        // craftata: la timeline di un Completed/Cancelled/NoShow è storico
+        // e non si sposta (il path modale è coperto dalla transition rule,
+        // il drag non cambia status ma sposta la timeline).
+        if (! $this->isEditable($record->status)) {
+            return;
+        }
+
         $record->update([
             'start_time' => $start,
             // Ruling #328: un drag senza end conserva l'ISTANTE dell'end
