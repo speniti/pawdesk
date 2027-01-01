@@ -724,3 +724,25 @@ describe('dati del salone', function () {
         expect($this->tenant->slug)->toBe($originalSlug);
     });
 });
+
+describe('fail-closed datetime state (#328)', function () {
+    test('a forged array state in opening hours degrades without a 500', function () {
+        // I TimePicker open/close sono letti dal run-id degli hook del
+        // Repeater live: col cast vendor un array craftato lancia TypeError
+        // → 500. Col picker fail-closed degrada a null nelle letture e la
+        // timeRule blocca la validazione: nessuna 500, nessun write — le
+        // fasce orarie restano quelle del tenant (il factory le semina).
+        $original = $this->tenant->opening_hours;
+
+        bootFilamentPanelAs($this->admin, $this->tenant);
+
+        Livewire::test(EditTenantSettings::class)
+            ->fillForm(['opening_hours' => [
+                'monday' => [['open' => ['forged'], 'close' => '09:00']],
+            ]])
+            ->call('save')
+            ->assertHasFormErrors();
+
+        expect($this->tenant->refresh()->opening_hours)->toBe($original);
+    });
+});

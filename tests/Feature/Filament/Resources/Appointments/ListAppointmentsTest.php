@@ -204,6 +204,45 @@ test('the period filter with only malformed bounds stays inactive', function () 
         ->assertCanSeeTableRecords([$june, $july]);
 });
 
+test('a persisted array bound survives the page load without a 500', function () {
+    // #326: con persistFiltersInSession lo state forgiato resta in sessione
+    // e al mount successivo il fill della form filtri attraversa
+    // DateTimeStateCast::set() — col cast vendor un array lancia
+    // ErrorException (concat) → 500 self-DoS; col picker fail-closed degrada
+    // a null e il filtro si spegne.
+    $june = listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-06-10 09:00:00')]);
+    $july = listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-07-10 09:00:00')]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // 1) craft del filtro: persistFiltersInSession lo scrive in sessione.
+    Livewire::test(ListAppointments::class)
+        ->filterTable('periodo', data: ['dal' => ['2026-06-01'], 'al' => '2026-06-30'])
+        ->assertOk();
+
+    // 2) secondo mount: il fill con lo state persistito è il vettore. Il
+    //    bound array degrada a null (filtro ignorato), quello legittimo
+    //    continua a filtrare — assert più forte di "tutti visibili".
+    Livewire::test(ListAppointments::class)
+        ->assertOk()
+        ->assertCanSeeTableRecords([$june])
+        ->assertCanNotSeeTableRecords([$july]);
+});
+
+test('the filter reset paths survive a crafted array bound without a 500', function () {
+    // #326: i path di recupero (remove/reset) leggono lo state via cast
+    // DateTimeStateCast::get() senza rete — il vettore array li 500ava
+    // proprio quando l'operatore tentava di ripulire il filtro rotto.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ListAppointments::class)
+        ->filterTable('periodo', data: ['dal' => ['2026-06-01'], 'al' => '2026-06-30'])
+        ->call('removeTableFilters')
+        ->assertOk()
+        ->call('resetTableFiltersForm')
+        ->assertOk();
+});
+
 test('the table searches by customer name', function () {
     $customer = Customer::factory()->for($this->tenant)->create(['last_name' => 'Ricercata']);
     $pet = Pet::factory()->for($this->tenant)->for($customer)->create();

@@ -74,7 +74,17 @@ class AppointmentForm
                 // afterOrEqual, not after: a zero-minute service
                 // makes the computed end coincide with the start.
                 ->afterOrEqual('start_time')
-                ->saved(),
+                // Ruling #328: niente ->saved() — col vendor default un campo
+                // disabled non è dehydrated, quindi l'end_time con servizi
+                // pieni arriva SOLO dal ricalcolo server-side (booking
+                // service in create e using() in edit, copertura della
+                // colonna NOT NULL). Il vendor valida i disabled anche
+                // non-dehydrated (isValidatedWhenNotDehydrated default true):
+                // qui spento, così un valore craftato viene ignorato del
+                // tutto invece di bloccare il salvataggio. A servizi vuoti il
+                // campo è enabled: resta dehydrated e validato in mano
+                // all'operatore.
+                ->validatedWhenNotDehydrated(false),
 
             'services' => Select::make('services')
                 ->label('Servizi')

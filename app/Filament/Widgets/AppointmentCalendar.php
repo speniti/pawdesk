@@ -56,6 +56,44 @@ class AppointmentCalendar extends Calendar
 
     protected static ?int $sort = 10;
 
+    /**
+     * Override fail-closed dell'edit() del plugin (#328): il vendor parsa le
+     * stringhe client con Carbon::parse nudo (garbage → InvalidFormatException
+     * → 500) e su end assente scrive end_time null sulla colonna NOT NULL
+     * (QueryException). Qui un range non interpretabile skippa l'update
+     * (nessun cambiamento, nessuna notifica di successo) e un end assente
+     * (drag sullo slot all-day) conserva l'end_time esistente — il drag
+     * sposta solo l'inizio.
+     */
+    public function edit(int|string $id, string $start, ?string $end, bool $allDay): void
+    {
+        $rangeStart = PeriodBound::parse($start);
+
+        if ($rangeStart === null) {
+            return;
+        }
+
+        $rangeEnd = null;
+
+        if ($end !== null) {
+            $rangeEnd = PeriodBound::parse($end);
+
+            if ($rangeEnd === null) {
+                return;
+            }
+        }
+
+        $this->updateRecord(
+            $this->resolveRecord($id),
+            $rangeStart->setTimezone(config('app.timezone')),
+            $rangeEnd?->setTimezone(config('app.timezone')),
+            $allDay,
+        );
+
+        $this->refreshEvents();
+        $this->success();
+    }
+
     public function fetchEvents(string $start, string $end): array
     {
         // Il JS legittimo manda ISO 8601: un range non interpretabile
@@ -292,7 +330,9 @@ class AppointmentCalendar extends Calendar
 
         $record->update([
             'start_time' => $start,
-            'end_time' => $end,
+            // Ruling #328: un drag senza end (slot all-day) conserva la
+            // durata esistente invece di scrivere null sulla colonna NOT NULL.
+            'end_time' => $end ?? $record->end_time,
         ]);
     }
 

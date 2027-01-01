@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Appointments\Tables;
 
 use App\Enums\AppointmentStatus;
+use App\Filament\Components\FailClosedDatePicker;
 use App\Filament\Resources\Appointments\AppointmentResource;
 use App\Support\PeriodBound;
-use Filament\Forms\Components\DatePicker;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -66,9 +66,14 @@ class AppointmentsTable
                 Filter::make('periodo')
                     ->label('Periodo')
                     ->form([
-                        DatePicker::make('dal')
+                        // Fail-closed (#326): lo state del filtro persiste in
+                        // sessione e il fill al page-load attraversa il cast —
+                        // col vendor un bound array craftato lancia
+                        // ErrorException. La query/indicatori restano su
+                        // PeriodBound (#263).
+                        FailClosedDatePicker::make('dal')
                             ->label('Dal'),
-                        DatePicker::make('al')
+                        FailClosedDatePicker::make('al')
                             ->label('Al'),
                     ])
                     ->query(function (Builder $query, array $data): Builder {

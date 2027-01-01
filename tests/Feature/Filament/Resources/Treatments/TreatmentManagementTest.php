@@ -247,6 +247,29 @@ test('the period filter with only malformed bounds stays inactive', function () 
         ->assertCanSeeTableRecords([$june, $december]);
 });
 
+test('a persisted array bound survives the page load without a 500', function () {
+    // #326: come sulla lista appuntamenti — lo state forgiato persistito in
+    // sessione 500ava al mount successivo via DateTimeStateCast::set().
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $june = Treatment::factory()->forAppointment(
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => '2026-06-10 09:00:00']),
+    )->create();
+    $december = Treatment::factory()->forAppointment(
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => '2026-12-20 09:00:00']),
+    )->create();
+
+    Livewire::test(ListTreatments::class)
+        ->filterTable('periodo', data: ['dal' => ['2026-06-01'], 'al' => '2026-06-30'])
+        ->assertOk();
+
+    // Il bound array degrada a null, quello legittimo continua a filtrare.
+    Livewire::test(ListTreatments::class)
+        ->assertOk()
+        ->assertCanSeeTableRecords([$june])
+        ->assertCanNotSeeTableRecords([$december]);
+});
+
 test('the customer filter narrows treatments to the selected customer', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 

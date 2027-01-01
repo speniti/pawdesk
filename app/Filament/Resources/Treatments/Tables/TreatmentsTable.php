@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Treatments\Tables;
 
+use App\Filament\Components\FailClosedDatePicker;
 use App\Filament\Resources\Treatments\TreatmentResource;
 use App\Models\Customer;
 use App\Support\Money;
@@ -12,7 +13,6 @@ use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\DatePicker;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -64,9 +64,12 @@ class TreatmentsTable
                 Filter::make('periodo')
                     ->label('Periodo')
                     ->form([
-                        DatePicker::make('dal')
+                        // Fail-closed (#326): come sulla lista appuntamenti —
+                        // il fill al page-load dello state persistito
+                        // attraversa il cast.
+                        FailClosedDatePicker::make('dal')
                             ->label('Dal'),
-                        DatePicker::make('al')
+                        FailClosedDatePicker::make('al')
                             ->label('Al'),
                     ])
                     ->query(function (Builder $query, array $data): Builder {
