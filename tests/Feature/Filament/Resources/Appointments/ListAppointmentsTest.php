@@ -136,6 +136,61 @@ test('the period filter narrows the list with either bound', function (array $da
     ],
 ]);
 
+test('a malformed period bound is ignored without a 500', function (array $data, string $expectedDate, string $otherDate, string $indicator) {
+    // #263: lo state del filtro è input forgiabile (vendor lo passa RAW
+    // alle closure) — il bound non interpretabile degrada e viene ignorato
+    // come un vuoto, quello legittimo continua a filtrare, l'indicatore
+    // mostra solo i bound validi.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $expected = listAppointment($this->tenant, ['start_time' => Carbon::parse($expectedDate)]);
+    $other = listAppointment($this->tenant, ['start_time' => Carbon::parse($otherDate)]);
+
+    Livewire::test(ListAppointments::class)
+        ->filterTable('periodo', data: $data)
+        ->assertSee($indicator)
+        ->assertCanSeeTableRecords([$expected])
+        ->assertCanNotSeeTableRecords([$other]);
+})->with([
+    // La direzione dei dati rispetta la semantica dei bound: "dal" nasconde
+    // i record PRIMA del bound, "al" quelli DOPO — un caso con il record
+    // "other" dalla parte sbagliata asserirebbe l'impossibile.
+    'dal malformato, al valido' => fn () => [
+        ['dal' => '99-99-9999', 'al' => '2026-06-30'],
+        '2026-06-10 09:00:00',
+        '2026-07-10 09:00:00',
+        'Al 30/06/2026',
+    ],
+    'al malformato, dal valido' => fn () => [
+        ['dal' => '2026-07-01', 'al' => 'not-a-date'],
+        '2026-07-10 09:00:00',
+        '2026-06-10 09:00:00',
+        'Dal 01/07/2026',
+    ],
+    'bound array forgiato, al valido' => fn () => [
+        // TypeError vector: Carbon::parse(array) lancia TypeError, non
+        // InvalidFormatException — il catch deve essere su Throwable.
+        ['dal' => ['2026-06-01'], 'al' => '2026-06-30'],
+        '2026-06-10 09:00:00',
+        '2026-07-10 09:00:00',
+        'Al 30/06/2026',
+    ],
+]);
+
+test('the period filter with only malformed bounds stays inactive', function () {
+    $june = listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-06-10 09:00:00')]);
+    $july = listAppointment($this->tenant, ['start_time' => Carbon::parse('2026-07-10 09:00:00')]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    // Stesso esito del ramo blank(): nessun bound sopravvive, il filtro si
+    // spegne e la lista resta completa — non una 500.
+    Livewire::test(ListAppointments::class)
+        ->filterTable('periodo', data: ['dal' => '99-99-9999', 'al' => '9999-99-99'])
+        ->assertOk()
+        ->assertCanSeeTableRecords([$june, $july]);
+});
+
 test('the table searches by customer name', function () {
     $customer = Customer::factory()->for($this->tenant)->create(['last_name' => 'Ricercata']);
     $pet = Pet::factory()->for($this->tenant)->for($customer)->create();

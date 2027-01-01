@@ -198,6 +198,48 @@ test('the period filter accepts a single bound', function (array $data, string $
     'solo al' => [['al' => '2026-06-30'], '2026-12-20 09:00:00'],
 ]);
 
+test('a malformed period bound is ignored without a 500', function (array $data, string $expectedDate, string $otherDate, string $indicator) {
+    // #263: come sulla lista appuntamenti — il bound non interpretabile
+    // degrada e viene ignorato, quello legittimo continua a filtrare.
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $expected = Treatment::factory()->forAppointment(
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => $expectedDate]),
+    )->create();
+    $other = Treatment::factory()->forAppointment(
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => $otherDate]),
+    )->create();
+
+    Livewire::test(ListTreatments::class)
+        ->filterTable('periodo', data: $data)
+        ->assertSee($indicator)
+        ->assertCanSeeTableRecords([$expected])
+        ->assertCanNotSeeTableRecords([$other]);
+})->with([
+    // Direzione dei dati coerente con i bound: "dal" nasconde i record
+    // PRIMA del bound, "al" quelli DOPO (stessa nota del dataset lista
+    // appuntamenti).
+    'dal malformato, al valido' => [['dal' => '99-99-9999', 'al' => '2026-06-30'], '2026-06-10 09:00:00', '2026-12-20 09:00:00', 'Al 30/06/2026'],
+    'al malformato, dal valido' => [['dal' => '2026-07-01', 'al' => 'not-a-date'], '2026-12-20 09:00:00', '2026-06-10 09:00:00', 'Dal 01/07/2026'],
+    'bound array forgiato, al valido' => [['dal' => ['2026-06-01'], 'al' => '2026-06-30'], '2026-06-10 09:00:00', '2026-12-20 09:00:00', 'Al 30/06/2026'],
+]);
+
+test('the period filter with only malformed bounds stays inactive', function () {
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $june = Treatment::factory()->forAppointment(
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => '2026-06-10 09:00:00']),
+    )->create();
+    $december = Treatment::factory()->forAppointment(
+        Appointment::factory()->forTenant($this->tenant)->create(['start_time' => '2026-12-20 09:00:00']),
+    )->create();
+
+    Livewire::test(ListTreatments::class)
+        ->filterTable('periodo', data: ['dal' => '99-99-9999', 'al' => '9999-99-99'])
+        ->assertOk()
+        ->assertCanSeeTableRecords([$june, $december]);
+});
+
 test('the customer filter narrows treatments to the selected customer', function () {
     bootFilamentPanelAs($this->admin, $this->tenant);
 
