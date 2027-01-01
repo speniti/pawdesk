@@ -274,6 +274,32 @@ test('end time is required when no services are selected', function () {
     expect(Appointment::count())->toBe(0);
 });
 
+test('a forged start_time skips the end time recalculation without a 500', function () {
+    // #325: recalculateEndTime corre in afterStateUpdated sullo state della
+    // form — una request craftata può scrivere garbage in start_time.
+    // Carbon::parse diretto lancerebbe InvalidFormatException → 500: il
+    // ricalcolo viene skippato, l'end_time resta a mano all'operatore (campo
+    // enabled e required) e il salvataggio resta bloccato dalla validazione.
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+    $service = Service::factory()->create(['tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->mountAction('create')
+        ->fillForm([
+            'customer_id' => (string) $customer->id,
+            'pet_id' => (string) $pet->id,
+            'start_time' => '99-99-9999',
+            'services' => [(string) $service->id],
+        ])
+        ->callMountedAction()
+        ->assertHasFormErrors(['start_time']);
+
+    expect(Appointment::count())->toBe(0);
+});
+
 test('removing all services keeps the end time editable instead of clearing it', function () {
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
     $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);

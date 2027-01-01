@@ -8,8 +8,8 @@ use App\Enums\Coat;
 use App\Enums\Gender;
 use App\Enums\Size;
 use App\Enums\Species;
+use App\Filament\Components\FailClosedDateTimePicker;
 use App\Models\Customer;
-use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -53,7 +53,7 @@ class PetForm
 
                         $essentials['name'],
 
-                        DatePicker::make('date_of_birth')
+                        FailClosedDateTimePicker::make('date_of_birth')
                             ->label('Data di nascita')
                             ->maxDate(now()),
                     ])

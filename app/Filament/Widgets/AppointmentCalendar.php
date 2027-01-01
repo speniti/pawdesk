@@ -12,6 +12,7 @@ use App\Models\Appointment;
 use App\Models\Pet;
 use App\Models\Tenant;
 use App\Services\AppointmentBookingService;
+use App\Support\PeriodBound;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
@@ -57,12 +58,23 @@ class AppointmentCalendar extends Calendar
 
     public function fetchEvents(string $start, string $end): array
     {
+        // Il JS legittimo manda ISO 8601: un range non interpretabile
+        // (request craftata o client rotto) degrada a lista vuota esplicita,
+        // mai una 500 o un bound fantasma "oggi" (#325). Il parse fail-closed
+        // è PeriodBound, la stessa fonte dei filtri (#263).
+        $rangeStart = PeriodBound::parse($start);
+        $rangeEnd = PeriodBound::parse($end);
+
+        if ($rangeStart === null || $rangeEnd === null) {
+            return [];
+        }
+
         /** @var Tenant $tenant */
         $tenant = Filament::getTenant();
 
         $appointments = Appointment::query()
             ->where('tenant_id', $tenant->id)
-            ->whereBetween('start_time', [Carbon::parse($start), Carbon::parse($end)])
+            ->whereBetween('start_time', [$rangeStart, $rangeEnd])
             ->with(['customer', 'pet', 'services'])
             ->get();
 

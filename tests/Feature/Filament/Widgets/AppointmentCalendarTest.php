@@ -77,6 +77,24 @@ test('appointments appear as events in calendar', function () {
         ->and($event->start->toDateString())->toBe($startTime->toDateString());
 });
 
+test('fetchEvents degrades to no events on a forged range', function (string $start, string $end) {
+    // #325: i parametri arrivano dal JS di FullCalendar — una request
+    // craftata può mandare qualsiasi stringa. Carbon::parse diretto lancerebbe
+    // InvalidFormatException → 500: il range non interpretabile degrada a
+    // lista vuota esplicita, mai un bound fantasma ("oggi").
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $events = Livewire::test(AppointmentCalendar::class)
+        ->instance()
+        ->fetchEvents($start, $end);
+
+    expect($events)->toBe([]);
+})->with([
+    'start malformato' => ['99-99-9999', '2026-06-30T00:00:00+00:00'],
+    'end malformato' => ['2026-06-01T00:00:00+00:00', 'not-a-date'],
+    'entrambi malformati' => ['99-99-9999', '9999-99-99'],
+]);
+
 test('completed and cancelled appointments are not editable', function () {
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
     $pet = Pet::factory()->create([
