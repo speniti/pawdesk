@@ -136,7 +136,7 @@ test('the period filter narrows the list with either bound', function (array $da
     ],
 ]);
 
-test('a malformed period bound is ignored without a 500', function (array $data, string $expectedDate, string $otherDate, string $indicator) {
+test('a malformed period bound is ignored without a 500', function (array $data, string $expectedDate, string $otherDate, string $indicator, ?string $forged) {
     // #263: lo state del filtro è input forgiabile (vendor lo passa RAW
     // alle closure) — il bound non interpretabile degrada e viene ignorato
     // come un vuoto, quello legittimo continua a filtrare, l'indicatore
@@ -146,9 +146,17 @@ test('a malformed period bound is ignored without a 500', function (array $data,
     $expected = listAppointment($this->tenant, ['start_time' => Carbon::parse($expectedDate)]);
     $other = listAppointment($this->tenant, ['start_time' => Carbon::parse($otherDate)]);
 
-    Livewire::test(ListAppointments::class)
+    $component = Livewire::test(ListAppointments::class)
         ->filterTable('periodo', data: $data)
-        ->assertSee($indicator)
+        ->assertSee($indicator);
+
+    // Pin negativo (re-review test #263): il bound forgiato non deve mai
+    // comparire nella pagina — né come indicatore, né in un value del form.
+    if ($forged !== null) {
+        $component->assertDontSee($forged);
+    }
+
+    $component
         ->assertCanSeeTableRecords([$expected])
         ->assertCanNotSeeTableRecords([$other]);
 })->with([
@@ -160,20 +168,25 @@ test('a malformed period bound is ignored without a 500', function (array $data,
         '2026-06-10 09:00:00',
         '2026-07-10 09:00:00',
         'Al 30/06/2026',
+        '99-99-9999',
     ],
     'al malformato, dal valido' => fn () => [
         ['dal' => '2026-07-01', 'al' => 'not-a-date'],
         '2026-07-10 09:00:00',
         '2026-06-10 09:00:00',
         'Dal 01/07/2026',
+        'not-a-date',
     ],
     'bound array forgiato, al valido' => fn () => [
-        // TypeError vector: Carbon::parse(array) lancia TypeError, non
-        // InvalidFormatException — il catch deve essere su Throwable.
+        // Vettore array: intercettato dalla guardia is_string di PeriodBound,
+        // mai dal catch — il catch su Throwable resta secondo strato (difesa
+        // per future mutazioni dello state).
         ['dal' => ['2026-06-01'], 'al' => '2026-06-30'],
         '2026-06-10 09:00:00',
         '2026-07-10 09:00:00',
         'Al 30/06/2026',
+        // Il vettore non è una stringa: nessun pin negativo su un valore.
+        null,
     ],
 ]);
 
