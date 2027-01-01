@@ -31,3 +31,10 @@ parameters:
         -
             identifier: larastan.noEnvCallsOutsideOfConfig
             path: tests/Feature/Http/Trusted*Test.php
+        # Il check production legge TRUSTED_HOSTS dall'env di processo:
+        # è lo STESSO input che il wiring bootstrap usa al boot (bootstrap/
+        # non è nei paths analizzati) — con config:cache la variabile deve
+        # essere un vero env di processo (Dokploy: sì), come TRUSTED_PROXIES.
+        -
+            identifier: larastan.noEnvCallsOutsideOfConfig
+            path: app/Console/Commands/CheckProductionConfigCommand.php

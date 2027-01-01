@@ -180,6 +180,50 @@ test('passes cleanly when production config is hardened', function () {
         ->doesntExpectOutput();
 });
 
+test('fails when trusted hosts are enabled without localhost for the healthcheck', function () {
+    // #197 (re-review, security-engineer): il healthcheck del compose invia
+    // Host: localhost — senza di lui in lista, /up risponde 400 e il
+    // container risulta unhealthy: worker e scheduler (depends_on
+    // service_healthy) non partono mai, con la UI apparentemente viva. Gli
+    // input del comando sono gli stessi del wiring al boot (env di
+    // processo, vedi il commento sul config:cache).
+    $this->app->instance('env', 'production');
+    config([
+        'app.debug' => false,
+        'session.secure' => true,
+        'session.encrypt' => true,
+        'session.driver' => 'database',
+        'session.lifetime' => 1440,
+        'app.url' => 'https://pawdesk.example',
+    ]);
+    $_ENV['TRUSTED_HOSTS'] = 'pawdesk.example';
+
+    $this->artisan('app:check-production-config')
+        ->assertFailed()
+        ->expectsOutputToContain('localhost');
+
+    unset($_ENV['TRUSTED_HOSTS']);
+});
+
+test('passes when localhost is included in trusted hosts for the healthcheck', function () {
+    $this->app->instance('env', 'production');
+    config([
+        'app.debug' => false,
+        'session.secure' => true,
+        'session.encrypt' => true,
+        'session.driver' => 'database',
+        'session.lifetime' => 1440,
+        'app.url' => 'https://pawdesk.example',
+    ]);
+    $_ENV['TRUSTED_HOSTS'] = 'pawdesk.example,localhost';
+
+    $this->artisan('app:check-production-config')
+        ->assertSuccessful()
+        ->doesntExpectOutputToContain('localhost');
+
+    unset($_ENV['TRUSTED_HOSTS']);
+});
+
 test('skips production checks outside production', function () {
     $this->app->instance('env', 'local');
     config([

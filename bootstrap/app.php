@@ -5,9 +5,7 @@ declare(strict_types=1);
 use App\Support\TrustedHostConfig;
 use App\Support\TrustedProxyConfig;
 use Illuminate\Foundation\Application;
-use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
-use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -26,27 +24,33 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // #197: gli asset serviti da asset() (favicon) non devono dipendere
         // dallo Host header della request. TRUSTED_HOSTS elenca gli host
-        // ESATTI su cui l'app è servita (entry con wildcard rifiutate al
-        // boot da TrustedHostConfig): un host fuori lista è rifiutato come
-        // 400 client error. Vuoto = feature off, dev/CI invariati (stessa
-        // semantica di TRUSTED_PROXIES vuoto). subdomains=false: solo gli
-        // host dichiarati — il vendor default (app.url + sottodomini
-        // impliciti) creerebbe una restrizione non richiesta quando
-        // TRUSTED_HOSTS è vuoto.
+        // ESATTI extra su cui l'app è servita (entry implausibili rifiutate
+        // al boot da TrustedHostConfig): l'host di APP_URL è auto-appeso
+        // quando la variabile è impostata (forServedHosts), così il dominio
+        // canonico non può essere escluso per errore. Un host fuori lista è
+        // rifiutato come 400 client error — il framework mappa già
+        // SuspiciousOperationException (RequestExceptionInterface) →
+        // BadRequestHttpException e non la logga (internalDontReport):
+        // vendor-native, niente 500 né log-noise. Vuoto = feature off,
+        // dev/CI invariati (stessa semantica di TRUSTED_PROXIES vuoto).
+        // subdomains=false: solo gli host dichiarati — il vendor default
+        // (app.url + sottodomini impliciti) creerebbe una restrizione non
+        // richiesta quando TRUSTED_HOSTS è vuoto. Il pattern è un CALLABLE,
+        // non un array: il closure gira dopo il withConsole afterResolving
+        // in un contesto dove config può non essere bound (stesso motivo per
+        // cui trustProxies usa env()) — la computazione lazy a request
+        // time trova config e env entrambi disponibili.
         $middleware->trustHosts(
-            at: TrustedHostConfig::fromString((string) env('TRUSTED_HOSTS')),
+            at: fn (): array => TrustedHostConfig::forServedHosts(
+                (string) env('TRUSTED_HOSTS'),
+                (string) config('app.url'),
+            ),
             subdomains: false,
         );
     })
-    ->withExceptions(function (Exceptions $exceptions): void {
-        // #197: un Host fuori dai pattern fidati lancia
-        // SuspiciousOperationException (Symfony) che il framework NON mappa:
-        // senza questa regola sarebbe un 500 con log-noise — esattamente la
-        // classe di bug chiusa da #263. L'host è input dell'attacker: la
-        // violazione è un errore client (400), non dell'app, e non va nel log.
-        $exceptions->render(function (SuspiciousOperationException $e, Request $request) {
-            return response('Untrusted Host.', 400);
-        });
-        $exceptions->dontReport(SuspiciousOperationException::class);
-    })
+    // Il singleton dell'ExceptionHandler si registra QUI (ApplicationBuilder::withExceptions):
+    // rimuovere del tutto la chiamata — come fecero le prime revisioni di
+    // questo fix — elimina il binding e ogni eccezione diventa
+    // BindingResolutionException.
+    ->withExceptions()
     ->create();

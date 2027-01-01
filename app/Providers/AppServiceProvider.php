@@ -47,8 +47,10 @@ class AppServiceProvider extends ServiceProvider
         // cosmetico). Il root da config('app.url') rende gli URL
         // deterministici; testing escluso come la forceHttps gemella: i
         // test asseriscono su request forgiata per pinare il contratto.
+        // useOrigin è il rimpiazzo ufficiale di forceRootUrl, deprecata in
+        // Laravel 13 (delega identica).
         if (! $this->app->environment('testing')) {
-            URL::forceRootUrl(config('app.url'));
+            URL::useOrigin(config('app.url'));
         }
 
         Mail::extend('tenant-mailgun', function (array $config = []) {
