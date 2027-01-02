@@ -329,6 +329,25 @@ class AppointmentCalendar extends Calendar
     // (vendor InteractsWithCalendarActions::save) and must not be narrowed.
     protected function save(array $data, string $model): Model|false
     {
+        // #221: the vendor CreateAction freezes authorize(canCreate()) into
+        // the action configuration, so the mount/call-time checks reuse that
+        // single bool — if a vendor refactor (or a local override of
+        // configureCreateAction) ever drops it, the Livewire mount stays
+        // client-invocable and this is the last gate before the write. Every
+        // CreateAction path (slot click included) funnels through here, so
+        // the policy check lives at the write boundary, not on the wrappers;
+        // the first-visit wizard books through the service directly and is
+        // gated by the customer policy (ruling #240).
+        if (! AppointmentResource::canCreate()) {
+            Notification::make()
+                ->title('Creazione non consentita')
+                ->body('Non hai i permessi per creare un appuntamento.')
+                ->danger()
+                ->send();
+
+            throw new Halt;
+        }
+
         // The booking logic lives in the shared service (#232): the calendar
         // create, the customer-context actions and the first-visit wizard
         // all go through the same transaction. This calendar only ever
