@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Auth\MultiFactor\PawDeskAppAuthentication;
 use App\Filament\Pages\Auth\Profile;
 use App\Http\Middleware\EnforceSessionLifetime;
+use App\Models\Appointment;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\MagicLinkService;
@@ -13,6 +14,7 @@ use Filament\Facades\Filament;
 use Filament\Panel;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Gate;
 use Tests\TestCase;
 
 use function Pest\Laravel\actingAs;
@@ -32,6 +34,25 @@ function bootFilamentPanelAs(User $user, Tenant $tenant, Panel|string|null $pane
     actingAs($user);
 
     bootFilamentPanel($tenant, $panel);
+}
+
+/**
+ * #332: simula l'utente "può creare clienti/pet ma non appuntamenti"
+ * (servirebbe un terzo ruolo in UserRole): il Gate::before nega SOLO la
+ * ability 'create' quando il primo argomento Gate è la stringa
+ * Appointment::class — il check corretto (pinato) passa la classe;
+ * quello sbagliato un'istanza del record prependata dal vendor
+ * (CanBeAuthorized::parseAuthorizationArguments, array_unshift).
+ */
+function denyAppointmentCreateGate(): void
+{
+    Gate::before(function (User $user, string $ability, array $arguments) {
+        if ($ability === 'create' && ($arguments[0] ?? null) === Appointment::class) {
+            return false;
+        }
+
+        return null;
+    });
 }
 
 /**

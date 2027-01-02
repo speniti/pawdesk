@@ -179,10 +179,11 @@ test('the booking action requires the appointment create permission', function (
     $otherTenant = Tenant::factory()->create();
     $outsider = User::factory()->admin()->forTenant($otherTenant)->create();
 
-    // The action-level gate is defense in depth: both surfaces already
-    // require the same staff-and-membership predicate through their page
-    // policies, so a non-member cannot reach them to observe the hidden
-    // action end-to-end. The wiring is pinned at the action itself.
+    // #332: the action-level gate IS the canonical booking gate now —
+    // the page policies no longer decide it (the pin resolves the
+    // AppointmentPolicy on every surface). The page membership middleware
+    // still keeps non-members out, so this test can only observe the
+    // hidden action through the policy predicate itself.
     bootFilamentPanelAs($this->admin, $this->tenant);
     expect(BookAppointment::make()->isAuthorized())->toBeTrue();
 

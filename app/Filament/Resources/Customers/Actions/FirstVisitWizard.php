@@ -70,7 +70,8 @@ use Peniti\FilamentCalendar\Widgets\Calendar;
  * (accepted implicit link — today the predicates are identical, staff +
  * tenant membership). The toolbar test
  * (AppointmentCalendarToolbarTest, wizard keeps the customer gate) pins
- * this ruling: re-aligning the wizard without re-taking it fails there.
+ * this ruling at ACTION level through assertActionVisible → isAuthorized:
+ * re-aligning this authorize without re-taking the ruling fails there.
  */
 class FirstVisitWizard extends Action
 {

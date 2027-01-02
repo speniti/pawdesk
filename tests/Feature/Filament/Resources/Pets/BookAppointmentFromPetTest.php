@@ -6,6 +6,7 @@ use App\Enums\AppointmentStatus;
 use App\Enums\Coat;
 use App\Enums\Size;
 use App\Filament\Resources\Customers\Actions\BookAppointment;
+use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Resources\Pets\Pages\EditPet;
 use App\Filament\Resources\Pets\Pages\ViewPet;
@@ -18,7 +19,6 @@ use App\Models\Tenant;
 use App\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Select;
-use Illuminate\Support\Facades\Gate;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -218,39 +218,41 @@ test('the appointments relation manager refreshes when an appointment is booked'
 });
 
 test('the booking gate follows the appointment policy, not the page record policy', function () {
-    // #332: authorize('create', Appointment::class) viene risolto dal vendor
-    // con il RECORD dell'azione prependato agli argomenti Gate
-    // (CanBeAuthorized::parseAuthorizationArguments, array_unshift): su
-    // questa pagina gatea PetPolicy::create, su quelle cliente
-    // CustomerPolicy::create. Le tre policy coincidono oggi e il legame è
-    // implicito: il pin alla AppointmentPolicy lo rende esplicito. Il
-    // Gate::before simula il futuro utente "può creare clienti/pet ma non
-    // appuntamenti" (richiederebbe un terzo ruolo in UserRole) negando
-    // SOLO la ability quando il primo argomento è la stringa
-    // Appointment::class — il check corretto (dopo il pin) passa la
-    // classe; quello sbagliato un'istanza del record.
-    Gate::before(function (User $user, string $ability, array $arguments) {
-        if ($ability === 'create' && ($arguments[0] ?? null) === Appointment::class) {
-            return false;
-        }
-
-        return null;
-    });
+    // #332: authorize('create', Appointment::class) is resolved by the
+    // vendor with the ACTION RECORD prepended to the Gate arguments
+    // (CanBeAuthorized::parseAuthorizationArguments, array_unshift): on
+    // this page it gates PetPolicy::create, on customer pages
+    // CustomerPolicy::create, on customers-table rows CustomerPolicy::
+    // create for the row's record. The three predicates are identical
+    // today and the link was only implicit: the pin to the
+    // AppointmentPolicy makes it explicit. denyAppointmentCreateGate()
+    // simulates the future "can create customers/pets but not
+    // appointments" user (would need a third role in UserRole) by denying
+    // ONLY the ability when the first Gate argument is the class string
+    // Appointment::class — the pinned check passes the class; the wrong
+    // one passes the record instance.
+    denyAppointmentCreateGate();
 
     $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
     $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
 
     bootFilamentPanelAs($this->admin, $this->tenant);
 
-    // Senza pin l'azione resterebbe VISIBILE su ENTRAMBE le pagine: la
-    // policy del record (Pet o Customer) decide al posto di quella
-    // dell'appuntamento — esattamente il bypass potenziale della #332.
-    // assertActionHidden, non DoesNotExist: l'azione resta registrata
-    // sulla pagina (isHidden incorpora isAuthorized, vendor CanBeHidden)
-    // — il gate nasconde, non cancella.
+    // Without the pin the action stays VISIBLE on every surface: the
+    // record's policy (Pet or Customer) decides instead of the
+    // appointment one — exactly the potential bypass of #332.
+    // assertActionHidden, not DoesNotExist: the action stays registered
+    // on the page (isHidden incorporates isAuthorized, vendor CanBeHidden)
+    // — the gate hides, it does not unregister.
     Livewire::test(ViewPet::class, ['record' => $pet->id])
         ->assertActionHidden('create');
 
     Livewire::test(ViewCustomer::class, ['record' => $customer->id])
         ->assertActionHidden('create');
+
+    // The customers-table row action goes through the vendor's hasTable
+    // visibility branch (per-row cache): the same hidden contract on the
+    // last surface the panel round left unexercised.
+    Livewire::test(ListCustomers::class)
+        ->assertActionHidden(TestAction::make('create')->table($customer));
 });

@@ -36,10 +36,11 @@ use Livewire\Component;
  *
  * Gate note: #332 — the authorize is pinned to the appointment policy via
  * a closure. The plain form authorize('create', Appointment::class) gets
- * resolved by the vendor with the page's record PREPENDED to the Gate
- * arguments (CanBeAuthorized::parseAuthorizationArguments), so the pet
- * page would check PetPolicy::create and the customer pages
- * CustomerPolicy::create: the three predicates are identical today
+ * resolved by the vendor with the page's (or table row's) record PREPENDED
+ * to the Gate arguments (CanBeAuthorized::parseAuthorizationArguments), so
+ * the pet page would check PetPolicy::create and the customer pages plus
+ * table rows CustomerPolicy::create: the three predicates are identical
+ * today
  * (staff + tenant membership) but the link was only implicit. The closure
  * bypasses the record prepend and gates every surface on the same ability
  * that creates the appointment.
@@ -69,7 +70,7 @@ class BookAppointment extends Action
             // everyone) — the calendar toolbar gates its create through
             // the resource, so this surface must gate itself the same way.
             // #332: the closure pins the APPOINTMENT policy on every
-            // surface — the plain form would resolve the page record's
+            // surface — the plain form would resolve the page/row record's
             // policy (see the Gate note above).
             ->authorize(fn (): bool => Gate::allows('create', Appointment::class))
             ->visible(fn (?Model $record): bool => $record instanceof Customer
