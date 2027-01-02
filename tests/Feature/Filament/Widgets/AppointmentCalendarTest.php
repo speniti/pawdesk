@@ -1128,3 +1128,60 @@ test('save refuses to write when the operator cannot create appointments', funct
 
     expect(Appointment::count())->toBe(0);
 });
+
+test('a forged groomer is rejected on the calendar edit path', function () {
+    // #237: l'edit del calendario passa per lo schema AppointmentForm — la
+    // regola groomerRule copre anche questo percorso (lo state riempito dal
+    // record non deve aprire la porta a un user_id forgiato di altro
+    // tenant).
+    $otherTenant = Tenant::factory()->create();
+    $foreignGroomer = User::factory()->admin()->forTenant($otherTenant)->create();
+
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+    $appointment = Appointment::factory()->create([
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+        'tenant_id' => $this->tenant->id,
+        'user_id' => $this->admin->id,
+        'start_time' => now()->addDay()->setTime(10, 0),
+        'end_time' => now()->addDay()->setTime(11, 0),
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->call('select', $appointment->id)
+        ->mountAction('edit')
+        ->fillForm(['user_id' => (string) $foreignGroomer->id])
+        ->callMountedAction()
+        ->assertHasFormErrors(['user_id']);
+
+    expect($appointment->refresh()->user_id)->toBe($this->admin->id);
+});
+
+test('the calendar edit accepts a same-tenant groomer change', function () {
+    // #237: il positivo — la regola non deve bloccare i cambi legittimi
+    // del toelettatore (reassegnazione tra operatori del salone).
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+    $groomer = User::factory()->forTenant($this->tenant)->create();
+    $appointment = Appointment::factory()->create([
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+        'tenant_id' => $this->tenant->id,
+        'start_time' => now()->addDay()->setTime(10, 0),
+        'end_time' => now()->addDay()->setTime(11, 0),
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(AppointmentCalendar::class)
+        ->call('select', $appointment->id)
+        ->mountAction('edit')
+        ->fillForm(['user_id' => (string) $groomer->id])
+        ->callMountedAction()
+        ->assertHasNoFormErrors();
+
+    expect($appointment->refresh()->user_id)->toBe($groomer->id);
+});

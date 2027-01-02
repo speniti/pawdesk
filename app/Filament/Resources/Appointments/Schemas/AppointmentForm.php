@@ -118,6 +118,7 @@ class AppointmentForm
             'user_id' => Select::make('user_id')
                 ->label('Toelettatore')
                 ->options(fn () => $tenant->users()->pluck('name', 'users.id'))
+                ->rule(fn (): Closure => self::groomerRule())
                 ->searchable()
                 ->nullable()
                 ->preload(),
@@ -319,6 +320,31 @@ class AppointmentForm
         $pet->save();
 
         return $pet;
+    }
+
+    /**
+     * The groomer must belong to the booted tenant: the select's options
+     * are filtered in the UI, but they only constrain what the UI can
+     * select (the implicit Select in-rule rides on those same options) —
+     * this rule pins the state itself, so the field stays safe if the
+     * options ever change or the vendor rule moves (#237). null stays
+     * allowed: the groomer is optional. The write boundary for surfaces
+     * that bypass the form is the booking service's own guard.
+     */
+    private static function groomerRule(): Closure
+    {
+        return static function (string $attribute, mixed $value, Closure $fail): void {
+            if ($value === null) {
+                return;
+            }
+
+            /** @var Tenant|null $tenant */
+            $tenant = Filament::getTenant();
+
+            if ($tenant === null || ! $tenant->users()->whereKey($value)->exists()) {
+                $fail('Il toelettatore selezionato non appartiene a questo salone.');
+            }
+        };
     }
 
     /**

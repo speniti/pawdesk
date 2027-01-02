@@ -190,3 +190,30 @@ test('the booking action requires the appointment create permission', function (
     bootFilamentPanelAs($outsider, $this->tenant);
     expect(BookAppointment::make()->isAuthorized())->toBeFalse();
 });
+
+test('the appointment form rejects a forged groomer of another tenant', function () {
+    // #237: il Select del toelettatore filtra le opzioni al tenant SOLO in
+    // UI — la regola groomerRule porta la stessa disciplina al livello
+    // form (inline error), prima del service guard che resta l'ultimo
+    // write boundary per le superfici che aggirano il form.
+    $otherTenant = Tenant::factory()->create();
+    $foreignGroomer = User::factory()->admin()->forTenant($otherTenant)->create();
+
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+    $start = now()->addDay()->setTime(10, 0);
+
+    Livewire::test(ViewCustomer::class, ['record' => $customer->id])
+        ->mountAction('create')
+        ->fillForm([
+            'user_id' => (string) $foreignGroomer->id,
+            'start_time' => $start->format('Y-m-d H:i'),
+            'end_time' => $start->copy()->addHour()->format('Y-m-d H:i'),
+        ])
+        ->callMountedAction()
+        ->assertHasFormErrors(['user_id']);
+
+    expect(Appointment::query()->count())->toBe(0);
+});

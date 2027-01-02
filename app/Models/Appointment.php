@@ -21,7 +21,7 @@ use Illuminate\Support\Carbon;
  * @property int $tenant_id
  * @property int $customer_id
  * @property int $pet_id
- * @property int $user_id
+ * @property int|null $user_id
  * @property AppointmentStatus $status
  * @property Carbon $start_time
  * @property Carbon $end_time
