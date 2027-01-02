@@ -14,6 +14,7 @@ use App\Models\Treatment;
 use App\Models\User;
 use App\Notifications\AppointmentConfirmedNotification;
 use App\Services\AppointmentPriceCalculator;
+use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Support\Exceptions\Halt;
@@ -1184,4 +1185,57 @@ test('the calendar edit accepts a same-tenant groomer change', function () {
         ->assertHasNoFormErrors();
 
     expect($appointment->refresh()->user_id)->toBe($groomer->id);
+});
+
+test('the calendar edit write boundary degrades a forged groomer', function () {
+    // #339: l'edit del calendario bypassa il booking service — il suo write
+    // boundary è il closure ->using(). La groomerRule valida lo schema, ma
+    // il using non deve fidarsi dello state: come riverifica pet_id per i
+    // calcoli, degrada user_id al valore esistente quando quello submitato
+    // non è membro del tenant booted (crafted request che aggiri la
+    // validazione schema). La closure è estratta via ReflectionProperty su
+    // CanCustomizeProcess::$using e invocata con le injection vendor
+    // (data/record) — esattamente lo scenario difeso.
+    $otherTenant = Tenant::factory()->create();
+    $foreignGroomer = User::factory()->admin()->forTenant($otherTenant)->create();
+
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+    $appointment = Appointment::factory()->create([
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+        'tenant_id' => $this->tenant->id,
+        'user_id' => $this->admin->id,
+        'start_time' => now()->addDay()->setTime(10, 0),
+        'end_time' => now()->addDay()->setTime(11, 0),
+    ]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $component = Livewire::test(AppointmentCalendar::class);
+    $widget = $component->instance();
+    assert($widget instanceof AppointmentCalendar);
+
+    $editAction = Closure::bind(
+        fn (AppointmentCalendar $calendar) => $calendar->cachedActions['edit'] ?? null,
+        null,
+        AppointmentCalendar::class,
+    )($widget);
+    assert($editAction instanceof EditAction);
+
+    $using = (new ReflectionProperty($editAction, 'using'))->getValue($editAction);
+    assert($using instanceof Closure);
+
+    // Firma della closure using del widget (array $data, Model $record): la
+    // posizione mappa le injection vendor (data/record) che evaluate usa.
+    /** @var Closure(array<string, mixed>, Illuminate\Database\Eloquent\Model): void $using */
+    $using([
+        'user_id' => $foreignGroomer->id,
+        'start_time' => $appointment->start_time->toDateTimeString(),
+        'end_time' => $appointment->end_time->toDateTimeString(),
+        'status' => $appointment->status->value,
+    ], $appointment);
+
+    expect($appointment->refresh()->user_id)->toBe($this->admin->id)
+        ->and(Appointment::count())->toBe(1);
 });
