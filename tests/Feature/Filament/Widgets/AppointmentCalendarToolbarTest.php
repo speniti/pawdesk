@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use App\Filament\Widgets\AppointmentCalendar;
+use App\Models\Appointment;
 use App\Models\Tenant;
 use App\Models\User;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -84,4 +86,30 @@ test('the calendar offers no task chunk to operators gated off both capabilities
         ->not->toHaveKey('richieste')
         ->not->toHaveKey('newCustomer')
         ->and($options['headerToolbar']['right'])->toBe('prev,next,today');
+});
+
+test('the first-visit wizard keeps the customer gate even without appointment-create', function () {
+    // Ruling #240 (re-affermato da #332): la root capability del wizard è
+    // CREARE IL CLIENTE — il pet e l'appuntamento ne sono conseguenze. Il
+    // Gate::before simula il futuro utente "customer-create ma non
+    // appointment-create": il wizard resta visibile (CustomerPolicy::create
+    // decide, non la AppointmentPolicy) — è la scelta di prodotto
+    // deliberata, in contrasto col pin #332 di BookAppointment. Se un
+    // refactor allineasse il wizard alla appointment policy senza rifare il
+    // ruling, questo test lo segnala.
+    Gate::before(function (User $user, string $ability, array $arguments) {
+        if ($ability === 'create' && ($arguments[0] ?? null) === Appointment::class) {
+            return false;
+        }
+
+        return null;
+    });
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $widget = Livewire::test(AppointmentCalendar::class)->instance();
+    assert($widget instanceof AppointmentCalendar);
+
+    expect($widget->options['customButtons'])->toHaveKey('newCustomer')
+        ->and($widget->options['headerToolbar']['right'])->toContain('newCustomer');
 });

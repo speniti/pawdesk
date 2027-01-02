@@ -16,6 +16,7 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
 use Livewire\Component;
 
@@ -33,14 +34,15 @@ use Livewire\Component;
  * and validated (the ?string parameter only preserves the parent's
  * signature for LSP).
  *
- * Gate note: the authorize('create', Appointment::class) ability resolves
- * against the page's record first (the vendor prepends the action record
- * to the Gate arguments), so the pet page checks PetPolicy::create, the
- * customer page CustomerPolicy::create and the calendar
- * AppointmentPolicy::create. The three predicates are identical today
- * (staff + tenant membership); if they ever drift, the closure form
- * ->authorize(fn (): bool => Gate::allows('create', Appointment::class))
- * pins the appointment policy on every surface.
+ * Gate note: #332 — the authorize is pinned to the appointment policy via
+ * a closure. The plain form authorize('create', Appointment::class) gets
+ * resolved by the vendor with the page's record PREPENDED to the Gate
+ * arguments (CanBeAuthorized::parseAuthorizationArguments), so the pet
+ * page would check PetPolicy::create and the customer pages
+ * CustomerPolicy::create: the three predicates are identical today
+ * (staff + tenant membership) but the link was only implicit. The closure
+ * bypasses the record prepend and gates every surface on the same ability
+ * that creates the appointment.
  */
 class BookAppointment extends Action
 {
@@ -66,7 +68,10 @@ class BookAppointment extends Action
             // Filament (vendor CanBeAuthorized: the default allows
             // everyone) — the calendar toolbar gates its create through
             // the resource, so this surface must gate itself the same way.
-            ->authorize('create', Appointment::class)
+            // #332: the closure pins the APPOINTMENT policy on every
+            // surface — the plain form would resolve the page record's
+            // policy (see the Gate note above).
+            ->authorize(fn (): bool => Gate::allows('create', Appointment::class))
             ->visible(fn (?Model $record): bool => $record instanceof Customer
                 || $record instanceof Pet)
             // The appointment form is the single source of truth for the
