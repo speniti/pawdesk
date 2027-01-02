@@ -334,9 +334,10 @@ class AppointmentCalendar extends Calendar
         // single bool — if a vendor refactor (or a local override of
         // configureCreateAction) ever drops it, the Livewire mount stays
         // client-invocable and this is the last gate before the write. Every
-        // calendar creation path (slot click included) funnels through here,
-        // so the policy check lives at the write boundary, not on the
-        // wrappers.
+        // CreateAction path (slot click included) funnels through here, so
+        // the policy check lives at the write boundary, not on the wrappers;
+        // the first-visit wizard books through the service directly and is
+        // gated by the customer policy (ruling #240).
         if (! AppointmentResource::canCreate()) {
             Notification::make()
                 ->title('Creazione non consentita')

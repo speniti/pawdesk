@@ -1079,10 +1079,19 @@ test('save refuses to write when the operator cannot create appointments', funct
     // configureCreateAction, ->authorize($resource::canCreate())): se un
     // refactor del vendor o un override locale lo perde, il mount Livewire
     // resta invocabile dal client e save() è l'ultimo filtro prima del
-    // write — condiviso da OGNI percorso create del calendario (slot
-    // click incluso). Guard belt-and-braces sul punto unico. save() è
-    // protected (firma dettata dal plugin): il test la invoca direttamente,
-    // aggirando l'authorize upstream — esattamente lo scenario difeso.
+    // write — il sink di OGNI percorso CreateAction del calendario (slot
+    // click incluso); il wizard della toolbar usa il service direttamente
+    // col suo authorize sulla customer policy (ruling #240). Guard
+    // belt-and-braces sul punto unico. save() è protected (firma dettata
+    // dal plugin): il test la invoca direttamente, aggirando l'authorize
+    // upstream — esattamente lo scenario difeso.
+    // Il fake Laravel copre l'observer: sotto la mutazione "guard rimossa"
+    // il create va a segno e AppointmentObserver notificherebbe i clienti —
+    // la toast Filament della guard, invece, vive sul mailbox (per-container)
+    // e assertNotified funziona senza fake (coerenza con gli altri test che
+    // lo attivano).
+    Notification::fake();
+
     $outsider = User::factory()->forTenant(Tenant::factory()->create())->create();
     bootFilamentPanelAs($outsider, $this->tenant);
 
