@@ -217,3 +217,22 @@ test('the appointment form rejects a forged groomer of another tenant', function
 
     expect(Appointment::query()->count())->toBe(0);
 });
+
+test('the groomer field keeps its dedicated tenant rule pinned', function () {
+    // #237: pin del meccanismo — la in-rule implicita del Select cavalca
+    // le options e SPARIREBBE se le options cambiassero (es. migrazione a
+    // getOptionLabelUsing: il vendor getInValidationRuleValues ritorna null
+    // quando la label lookup riesce) o se il vendor muovesse la rule. La
+    // groomerRule è lo strato che resta: questo test fallisce se qualcuno
+    // perde silenziosamente ->rule(...) sul campo.
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ViewCustomer::class, ['record' => $customer->id])
+        ->mountAction('create')
+        ->assertFormFieldExists('user_id', function (Select $field): bool {
+            return collect($field->getValidationRules())
+                ->contains(fn ($rule): bool => $rule instanceof Closure);
+        });
+});

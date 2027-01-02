@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\AppointmentBookingService;
 use Carbon\Carbon;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -360,6 +361,10 @@ test('the booking service rejects a groomer of another tenant', function () {
         'end_time' => now()->addDay()->setTime(11, 0)->toDateTimeString(),
     ]))->toThrow(Halt::class);
 
+    // Il ramo notify del guard: la toast vive sul mailbox per-container
+    // (assertNotified statico monta da sé il componente Notifications).
+    FilamentNotification::assertNotified('Toelettatore non valido');
+
     // Il beforeEach ha già un appuntamento: il rifiuto non ne aggiunge.
     expect(Appointment::count())->toBe(1);
 });
@@ -381,6 +386,7 @@ test('the booking service accepts a groomer of the same tenant', function () {
     ]);
 
     expect($appointment->user_id)->toBe($this->admin->id)
+        // Anche qui il beforeEach ne ha già uno: il create aggiunge.
         ->and(Appointment::count())->toBe(2);
 });
 
@@ -399,5 +405,6 @@ test('the booking service accepts a null groomer', function () {
     ]);
 
     expect($appointment->user_id)->toBeNull()
+        // Anche qui il beforeEach ne ha già uno: il create aggiunge.
         ->and(Appointment::count())->toBe(2);
 });

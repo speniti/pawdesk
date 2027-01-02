@@ -76,7 +76,8 @@ class AppointmentBookingService
         }
 
         // The groomer must belong to the booted tenant: the select's options
-        // are filtered in the UI, but the state is not validated — a forged
+        // are filtered in the UI, but the state is not validated at this
+        // write boundary — a forged
         // user_id of another tenant passes the FK (users.id has no tenant
         // compositing) and persists a cross-tenant reference rendered from
         // the relationship to the operators (#237). Mirrors the pet guard
