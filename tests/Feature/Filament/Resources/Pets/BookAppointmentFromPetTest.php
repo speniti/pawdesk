@@ -19,6 +19,8 @@ use App\Models\Tenant;
 use App\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Select;
+use Filament\Support\Exceptions\Halt;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -255,4 +257,61 @@ test('the booking gate follows the appointment policy, not the page record polic
     // last surface the panel round left unexercised.
     Livewire::test(ListCustomers::class)
         ->assertActionHidden(TestAction::make('create')->table($customer));
+});
+
+test('the booking write boundary refuses to create without the appointment permission', function () {
+    // #335: the action-level authorize (#332) is the FIRST gate (render,
+    // mount, call); the guard on top of the ->action() closure is the LAST
+    // one before the write — a mirror of AppointmentCalendar::save() (#221):
+    // if a vendor regression drops the upstream checks, the mount stays
+    // client-invocable and this is the final barrier. The test reaches it
+    // by bypassing the first gate: getActionFunction() is the vendor's
+    // public accessor for the ->action() closure (injected with data/
+    // record/livewire) — exactly the defended scenario.
+    Notification::fake();
+
+    denyAppointmentCreateGate();
+
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $component = Livewire::test(ViewPet::class, ['record' => $pet->id]);
+
+    $closure = BookAppointment::make()->getActionFunction();
+    assert($closure instanceof Closure);
+
+    // Explicit end_time: without services the service does not compute it
+    // and the column is NOT NULL — under the mutation (guard removed) the
+    // test must die on the successful write, not on a QueryException.
+    $data = [
+        'start_time' => now()->addDay()->setTime(10, 0)->toDateTimeString(),
+        'end_time' => now()->addDay()->setTime(11, 0)->toDateTimeString(),
+    ];
+
+    expect(fn () => $closure($data, $pet, $component->instance()))->toThrow(Halt::class);
+
+    $component->assertNotified('Creazione non consentita');
+
+    expect(Appointment::count())->toBe(0);
+});
+
+test('contextIds fails closed for records that are neither a customer nor a pet', function () {
+    // #336: the historical fallback for foreign records returned
+    // ['customer_id' => $record?->getKey()] — an arbitrary model's key
+    // would land in the appointment's customer_id. Unreachable today
+    // (visible() admits only Customer/Pet and the three registered
+    // surfaces pass structurally fixed types), but the #332 pin makes the
+    // authorize record-independent: a future surface registering this
+    // action with a foreign record could write a bogus customer_id.
+    // Explicit fail-closed instead of silent integrity loss.
+    $contextIds = new ReflectionMethod(BookAppointment::class, 'contextIds');
+
+    // A fully foreign model (the tenant) and null: neither may produce a
+    // booking context.
+    expect(fn () => $contextIds->invoke(null, $this->tenant))
+        ->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $contextIds->invoke(null, null))
+        ->toThrow(InvalidArgumentException::class);
 });

@@ -13,6 +13,7 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
+use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -124,6 +125,23 @@ class BookAppointment extends Action
                 ]);
             })
             ->action(function (array $data, ?Model $record, Component $livewire): void {
+                // #335: the action-level authorize (#332) is the first gate
+                // (render, mount, call); this is the LAST one before the
+                // write — the same belt-and-braces as
+                // AppointmentCalendar::save() (#221): if a vendor refactor
+                // ever drops the upstream checks, the Livewire mount stays
+                // client-invocable and a request that reaches the service
+                // with the permission revoked still gets denied here.
+                if (! Gate::allows('create', Appointment::class)) {
+                    Notification::make()
+                        ->title('Creazione non consentita')
+                        ->body('Non hai i permessi per creare un appuntamento.')
+                        ->danger()
+                        ->send();
+
+                    throw new Halt;
+                }
+
                 $appointment = app(AppointmentBookingService::class)->create([
                     ...$data,
                     // The record is the authority: the prefilled selects are
@@ -149,6 +167,18 @@ class BookAppointment extends Action
      * with its derived owner.
      *
      * @return array<string, mixed>
+     *
+     * @throws InvalidArgumentException for a record that is neither a
+     *                                  customer nor a pet (#336): today
+     *                                  unreachable (visible() gates the
+     *                                  action and the registered surfaces
+     *                                  pass structurally fixed types), but
+     *                                  the #332 pin makes the authorize
+     *                                  record-independent — a future
+     *                                  surface registering this action
+     *                                  with a foreign record must not
+     *                                  silently write its key into
+     *                                  customer_id.
      */
     private static function contextIds(?Model $record): array
     {
@@ -159,8 +189,12 @@ class BookAppointment extends Action
             ];
         }
 
-        return [
-            'customer_id' => $record?->getKey(),
-        ];
+        if ($record instanceof Customer) {
+            return [
+                'customer_id' => $record->getKey(),
+            ];
+        }
+
+        throw new InvalidArgumentException('Il record dell\'azione Prenota deve essere un cliente o un animale.');
     }
 }
