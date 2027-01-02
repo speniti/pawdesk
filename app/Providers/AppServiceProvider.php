@@ -41,6 +41,18 @@ class AppServiceProvider extends ServiceProvider
 
         URL::forceHttps(! $this->app->environment('testing'));
 
+        // #197: senza root pinato, asset() (favicon, href del pannello)
+        // segue lo Host header della request — con cache/proxy a monte un
+        // Host imprevisto riscrive il dominio degli href (asset poisoning
+        // cosmetico). Il root da config('app.url') rende gli URL
+        // deterministici; testing escluso come la forceHttps gemella: i
+        // test asseriscono su request forgiata per pinare il contratto.
+        // useOrigin è il rimpiazzo ufficiale di forceRootUrl, deprecata in
+        // Laravel 13 (delega identica).
+        if (! $this->app->environment('testing')) {
+            URL::useOrigin(config('app.url'));
+        }
+
         Mail::extend('tenant-mailgun', function (array $config = []) {
             return (new MailgunTransportFactory)->create(
                 new Dsn(
