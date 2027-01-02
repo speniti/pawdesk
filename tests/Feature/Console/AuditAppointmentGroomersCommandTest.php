@@ -43,13 +43,29 @@ test('reports appointments whose groomer is not a member of their tenant', funct
         ->where('user_id', $detachedGroomer->id)
         ->delete();
 
-    // Entrambi gli id: senza la whereColumn tenant il cross-tenant (membro
-    // di ALTRO tenant) sparirebbe dal report e il test resterebbe verde per
-    // il motivo sbagliato.
+    // Un membro del tenant SENZA appuntamenti: uccide la mutazione che
+    // perde la correlazione user_id (il predicato ridotto a "il tenant ha
+    // membri" filtra tutte le righe del tenant 1 dopo il detach → report
+    // vuoto → SUCCESS → assertFailed RED).
+    User::factory()->admin()->forTenant($tenant)->create();
+
+    // Un toelettatore null è il contratto #237: l'audit NON lo reporta —
+    // pin anche per la mutazione che perde il whereNotNull.
+    Appointment::factory()->create([
+        'tenant_id' => $tenant->id,
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+    ]);
+
+    // Entrambi gli id nel report e il CONTEGGIO nel messaggio: la whereColumn
+    // tenant perduta riduce il report alla sola riga orfana ("1 appointment(s)")
+    // — il conteggio la uccide anche se gli id collidono con le altre colonne
+    // (id a una cifra collidono con tenant_id/user_id nel rendering).
     $this->artisan('app:audit-appointment-groomers')
         ->assertFailed()
         ->expectsOutputToContain((string) $orphan->id)
-        ->expectsOutputToContain((string) $crossAppointment->id);
+        ->expectsOutputToContain((string) $crossAppointment->id)
+        ->expectsOutputToContain('2 appointment(s) reference');
 });
 
 test('passes when every groomer is a member of its tenant', function () {
@@ -67,5 +83,6 @@ test('passes when every groomer is a member of its tenant', function () {
 
     $this->artisan('app:audit-appointment-groomers')
         ->assertSuccessful()
+        ->expectsOutputToContain('No appointment references')
         ->doesntExpectOutputToContain((string) $groomer->id);
 });
