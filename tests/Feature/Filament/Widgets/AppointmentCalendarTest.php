@@ -1072,3 +1072,50 @@ test('creating an appointment directly as completed syncs the treatment totals',
         ->and($appointment->treatment->final_price)->toBe(3500)
         ->and($appointment->treatment->actual_duration_minutes)->toBe(60);
 });
+
+test('save refuses to write when the operator cannot create appointments', function () {
+    // #221: l'authorize del CreateAction vendor è un bool congelato alla
+    // configurazione dell'azione (InteractsWithCalendarActions::
+    // configureCreateAction, ->authorize($resource::canCreate())): se un
+    // refactor del vendor o un override locale lo perde, il mount Livewire
+    // resta invocabile dal client e save() è l'ultimo filtro prima del
+    // write — condiviso da OGNI percorso create del calendario (slot
+    // click incluso). Guard belt-and-braces sul punto unico. save() è
+    // protected (firma dettata dal plugin): il test la invoca direttamente,
+    // aggirando l'authorize upstream — esattamente lo scenario difeso.
+    $outsider = User::factory()->forTenant(Tenant::factory()->create())->create();
+    bootFilamentPanelAs($outsider, $this->tenant);
+
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+
+    expect($outsider->can('create', Appointment::class))->toBeFalse()
+        ->and(Appointment::count())->toBe(0);
+
+    $component = Livewire::test(AppointmentCalendar::class);
+    $widget = $component->instance();
+    assert($widget instanceof AppointmentCalendar);
+
+    $save = Closure::bind(
+        fn (AppointmentCalendar $calendar, array $data, string $model) => $calendar->save($data, $model),
+        null,
+        AppointmentCalendar::class,
+    );
+
+    // end_time esplicito: senza services il service non lo calcola e la
+    // colonna è NOT NULL — con dati incompleti la mutazione (guard rimossa)
+    // morirebbe su una QueryException invece che sul write riuscito, e il
+    // pin sul count sarebbe verde per il motivo sbagliato.
+    $data = [
+        'customer_id' => $customer->id,
+        'pet_id' => $pet->id,
+        'start_time' => now()->addDay()->setTime(10, 0)->toDateTimeString(),
+        'end_time' => now()->addDay()->setTime(11, 0)->toDateTimeString(),
+    ];
+
+    expect(fn () => $save($widget, $data, Appointment::class))->toThrow(Halt::class);
+
+    $component->assertNotified('Creazione non consentita');
+
+    expect(Appointment::count())->toBe(0);
+});
