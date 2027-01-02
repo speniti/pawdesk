@@ -190,3 +190,49 @@ test('the booking action requires the appointment create permission', function (
     bootFilamentPanelAs($outsider, $this->tenant);
     expect(BookAppointment::make()->isAuthorized())->toBeFalse();
 });
+
+test('the appointment form rejects a forged groomer of another tenant', function () {
+    // #237: il Select del toelettatore filtra le opzioni al tenant SOLO in
+    // UI — la regola groomerRule porta la stessa disciplina al livello
+    // form (inline error), prima del service guard che resta l'ultimo
+    // write boundary per le superfici che aggirano il form.
+    $otherTenant = Tenant::factory()->create();
+    $foreignGroomer = User::factory()->admin()->forTenant($otherTenant)->create();
+
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+    $pet = Pet::factory()->create(['customer_id' => $customer->id, 'tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+    $start = now()->addDay()->setTime(10, 0);
+
+    Livewire::test(ViewCustomer::class, ['record' => $customer->id])
+        ->mountAction('create')
+        ->fillForm([
+            'user_id' => (string) $foreignGroomer->id,
+            'start_time' => $start->format('Y-m-d H:i'),
+            'end_time' => $start->copy()->addHour()->format('Y-m-d H:i'),
+        ])
+        ->callMountedAction()
+        ->assertHasFormErrors(['user_id']);
+
+    expect(Appointment::query()->count())->toBe(0);
+});
+
+test('the groomer field keeps its dedicated tenant rule pinned', function () {
+    // #237: pin del meccanismo — la in-rule implicita del Select cavalca
+    // le options e SPARIREBBE se le options cambiassero (es. migrazione a
+    // getOptionLabelUsing: il vendor getInValidationRuleValues ritorna null
+    // quando la label lookup riesce) o se il vendor muovesse la rule. La
+    // groomerRule è lo strato che resta: questo test fallisce se qualcuno
+    // perde silenziosamente ->rule(...) sul campo.
+    $customer = Customer::factory()->create(['tenant_id' => $this->tenant->id]);
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    Livewire::test(ViewCustomer::class, ['record' => $customer->id])
+        ->mountAction('create')
+        ->assertFormFieldExists('user_id', function (Select $field): bool {
+            return collect($field->getValidationRules())
+                ->contains(fn ($rule): bool => $rule instanceof Closure);
+        });
+});

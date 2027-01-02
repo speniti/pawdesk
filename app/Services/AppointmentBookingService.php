@@ -75,6 +75,30 @@ class AppointmentBookingService
             }
         }
 
+        // The groomer must belong to the booted tenant: the select's options
+        // are filtered in the UI, but the state is not validated at this
+        // write boundary — a forged
+        // user_id of another tenant passes the FK (users.id has no tenant
+        // compositing) and persists a cross-tenant reference rendered from
+        // the relationship to the operators (#237). Mirrors the pet guard
+        // above: notify, then halt before any write. null stays allowed:
+        // the groomer is optional.
+        if (isset($data['user_id'])) {
+            $groomerExists = $tenant->users()
+                ->whereKey($data['user_id'])
+                ->exists();
+
+            if (! $groomerExists) {
+                Notification::make()
+                    ->title('Toelettatore non valido')
+                    ->body('Il toelettatore selezionato non appartiene a questo salone.')
+                    ->danger()
+                    ->send();
+
+                throw new Halt;
+            }
+        }
+
         if (! empty($serviceIds) && isset($data['start_time'])) {
             $data['end_time'] = $this->calculateEndTime($data['start_time'], $serviceIds, $pet);
         }

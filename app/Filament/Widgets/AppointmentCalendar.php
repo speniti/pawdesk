@@ -220,6 +220,23 @@ class AppointmentCalendar extends Calendar
                         ? Pet::where('tenant_id', $tenant->id)->find($data['pet_id'])
                         : ($record instanceof Appointment ? $record->pet : null);
 
+                    // #339: mirror the pet lookup at the write boundary for
+                    // the groomer — the edit bypasses the booking service,
+                    // so the schema rule is its only other gate. A submitted
+                    // user_id that is not a member of the booted tenant
+                    // (crafted request bypassing the schema validation)
+                    // degrades to the existing groomer instead of
+                    // persisting a cross-tenant reference.
+                    if (isset($data['user_id'])) {
+                        $groomerExists = $tenant->users()
+                            ->whereKey($data['user_id'])
+                            ->exists();
+
+                        if (! $groomerExists) {
+                            unset($data['user_id']);
+                        }
+                    }
+
                     $booking = app(AppointmentBookingService::class);
 
                     if (! empty($serviceIds) && isset($data['start_time'])) {

@@ -15,8 +15,10 @@ use App\Models\User;
 use App\Services\AppointmentBookingService;
 use Carbon\Carbon;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -335,4 +337,74 @@ test('status transitions skip foreign appointments but transition own records', 
     expect(Appointment::withoutGlobalScopes()->findOrFail($foreignAppointment->id)->status)
         ->toBe(AppointmentStatus::Requested)
         ->and($this->appointment->refresh()->status)->toBe(AppointmentStatus::Confirmed);
+});
+
+test('the booking service rejects a groomer of another tenant', function () {
+    // #237: il Select del toelettatore filtra le opzioni al tenant SOLO in
+    // UI — lo stato non è validato e user_id è fillable: un user_id
+    // forgiato di altro tenant passa la FK (users.id senza compositing
+    // tenant) e persiste un riferimento cross-tenant renderizzato dagli
+    // operatori. Il write boundary è il service, coerente col guard
+    // pet↔customer che lo precede: notify, poi Halt prima di ogni write.
+    // Il null resta ammesso: il toelettatore è opzionale.
+    Notification::fake();
+
+    $foreignGroomer = User::factory()->admin()->forTenant($this->otherTenant)->create();
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    expect(fn () => app(AppointmentBookingService::class)->create([
+        'customer_id' => $this->pet->customer_id,
+        'pet_id' => $this->pet->id,
+        'user_id' => $foreignGroomer->id,
+        'start_time' => now()->addDay()->setTime(10, 0)->toDateTimeString(),
+        'end_time' => now()->addDay()->setTime(11, 0)->toDateTimeString(),
+    ]))->toThrow(Halt::class);
+
+    // Il ramo notify del guard: la toast vive sul mailbox per-container
+    // (assertNotified statico monta da sé il componente Notifications).
+    FilamentNotification::assertNotified('Toelettatore non valido');
+
+    // Il beforeEach ha già un appuntamento: il rifiuto non ne aggiunge.
+    expect(Appointment::count())->toBe(1);
+});
+
+test('the booking service accepts a groomer of the same tenant', function () {
+    // #237: il caso legittimo richiesto dall'issue — il pin esclude che la
+    // regola diventi troppo stretta (un over-blocking romperebbe ogni
+    // booking con toelettatore).
+    Notification::fake();
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $appointment = app(AppointmentBookingService::class)->create([
+        'customer_id' => $this->pet->customer_id,
+        'pet_id' => $this->pet->id,
+        'user_id' => $this->admin->id,
+        'start_time' => now()->addDay()->setTime(10, 0)->toDateTimeString(),
+        'end_time' => now()->addDay()->setTime(11, 0)->toDateTimeString(),
+    ]);
+
+    expect($appointment->user_id)->toBe($this->admin->id)
+        // Anche qui il beforeEach ne ha già uno: il create aggiunge.
+        ->and(Appointment::count())->toBe(2);
+});
+
+test('the booking service accepts a null groomer', function () {
+    // #237: il toelettatore è opzionale nel form — il null deve restare
+    // ammesso lungo tutto il percorso di salvataggio.
+    Notification::fake();
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $appointment = app(AppointmentBookingService::class)->create([
+        'customer_id' => $this->pet->customer_id,
+        'pet_id' => $this->pet->id,
+        'start_time' => now()->addDay()->setTime(10, 0)->toDateTimeString(),
+        'end_time' => now()->addDay()->setTime(11, 0)->toDateTimeString(),
+    ]);
+
+    expect($appointment->user_id)->toBeNull()
+        // Anche qui il beforeEach ne ha già uno: il create aggiunge.
+        ->and(Appointment::count())->toBe(2);
 });
