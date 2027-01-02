@@ -85,3 +85,30 @@ test('the calendar offers no task chunk to operators gated off both capabilities
         ->not->toHaveKey('newCustomer')
         ->and($options['headerToolbar']['right'])->toBe('prev,next,today');
 });
+
+test('the first-visit wizard keeps the customer gate even without appointment-create', function () {
+    // Ruling #240 (re-affermato da #332): la root capability del wizard è
+    // CREARE IL CLIENTE — il pet e l'appuntamento ne sono conseguenze.
+    // denyAppointmentCreateGate() simula il futuro utente "customer-create
+    // ma non appointment-create". DUE pin distinti, perché le options del
+    // widget NON consultano l'authorize (il plugin mappa solo nomi/label,
+    // vendor Calendar::customButtons): il token toolbar segue il predicate
+    // CustomerResource::canCreate() del widget, mentre assertActionVisible
+    // attraversa isHidden → isAuthorized dell'AZIONE — un re-allineamento
+    // dell'authorize del wizard alla appointment policy senza rifare il
+    // ruling nasconderebbe l'azione e fallirebbe QUI.
+    denyAppointmentCreateGate();
+
+    bootFilamentPanelAs($this->admin, $this->tenant);
+
+    $component = Livewire::test(AppointmentCalendar::class);
+    $widget = $component->instance();
+    assert($widget instanceof AppointmentCalendar);
+
+    expect($widget->options['customButtons'])->toHaveKey('newCustomer')
+        ->and($widget->options['headerToolbar']['right'])->toContain('newCustomer');
+
+    // Il pin action-level del ruling: il bottone esiste E l'azione è
+    // autorizzata con la sola customer policy.
+    $component->assertActionVisible('newCustomer');
+});

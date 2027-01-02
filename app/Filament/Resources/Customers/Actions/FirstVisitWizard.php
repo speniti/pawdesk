@@ -64,8 +64,14 @@ use Peniti\FilamentCalendar\Widgets\Calendar;
  * Gate note: authorize('create', Customer::class) pins the customer as the
  * root capability of the flow (the pet and the appointment are created as
  * a consequence of it). The action has no record, so the ability resolves
- * directly against CustomerPolicy::create — the same staff + tenant
- * membership the appointment policy checks today.
+ * directly against CustomerPolicy::create. Deliberately NOT aligned with
+ * BookAppointment's #332 pin: per ruling #240 the customer capability
+ * stays the wizard's gate even if the appointment policy ever diverges
+ * (accepted implicit link — today the predicates are identical, staff +
+ * tenant membership). The toolbar test
+ * (AppointmentCalendarToolbarTest, wizard keeps the customer gate) pins
+ * this ruling at ACTION level through assertActionVisible → isAuthorized:
+ * re-aligning this authorize without re-taking the ruling fails there.
  */
 class FirstVisitWizard extends Action
 {

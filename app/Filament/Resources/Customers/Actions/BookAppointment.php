@@ -13,9 +13,11 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
+use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
 use Livewire\Component;
 
@@ -33,14 +35,16 @@ use Livewire\Component;
  * and validated (the ?string parameter only preserves the parent's
  * signature for LSP).
  *
- * Gate note: the authorize('create', Appointment::class) ability resolves
- * against the page's record first (the vendor prepends the action record
- * to the Gate arguments), so the pet page checks PetPolicy::create, the
- * customer page CustomerPolicy::create and the calendar
- * AppointmentPolicy::create. The three predicates are identical today
- * (staff + tenant membership); if they ever drift, the closure form
- * ->authorize(fn (): bool => Gate::allows('create', Appointment::class))
- * pins the appointment policy on every surface.
+ * Gate note: #332 — the authorize is pinned to the appointment policy via
+ * a closure. The plain form authorize('create', Appointment::class) gets
+ * resolved by the vendor with the page's (or table row's) record PREPENDED
+ * to the Gate arguments (CanBeAuthorized::parseAuthorizationArguments), so
+ * the pet page would check PetPolicy::create and the customer pages plus
+ * table rows CustomerPolicy::create: the three predicates are identical
+ * today
+ * (staff + tenant membership) but the link was only implicit. The closure
+ * bypasses the record prepend and gates every surface on the same ability
+ * that creates the appointment.
  */
 class BookAppointment extends Action
 {
@@ -66,7 +70,10 @@ class BookAppointment extends Action
             // Filament (vendor CanBeAuthorized: the default allows
             // everyone) — the calendar toolbar gates its create through
             // the resource, so this surface must gate itself the same way.
-            ->authorize('create', Appointment::class)
+            // #332: the closure pins the APPOINTMENT policy on every
+            // surface — the plain form would resolve the page/row record's
+            // policy (see the Gate note above).
+            ->authorize(fn (): bool => Gate::allows('create', Appointment::class))
             ->visible(fn (?Model $record): bool => $record instanceof Customer
                 || $record instanceof Pet)
             // The appointment form is the single source of truth for the
@@ -118,6 +125,23 @@ class BookAppointment extends Action
                 ]);
             })
             ->action(function (array $data, ?Model $record, Component $livewire): void {
+                // #335: the action-level authorize (#332) is the first gate
+                // (render, mount, call); this is the LAST one before the
+                // write — the same belt-and-braces as
+                // AppointmentCalendar::save() (#221): if a vendor refactor
+                // ever drops the upstream checks, the Livewire mount stays
+                // client-invocable and a request that reaches the service
+                // with the permission revoked still gets denied here.
+                if (! Gate::allows('create', Appointment::class)) {
+                    Notification::make()
+                        ->title('Creazione non consentita')
+                        ->body('Non hai i permessi per creare un appuntamento.')
+                        ->danger()
+                        ->send();
+
+                    throw new Halt;
+                }
+
                 $appointment = app(AppointmentBookingService::class)->create([
                     ...$data,
                     // The record is the authority: the prefilled selects are
@@ -143,6 +167,18 @@ class BookAppointment extends Action
      * with its derived owner.
      *
      * @return array<string, mixed>
+     *
+     * @throws InvalidArgumentException for a record that is neither a
+     *                                  customer nor a pet (#336): today
+     *                                  unreachable (visible() gates the
+     *                                  action and the registered surfaces
+     *                                  pass structurally fixed types), but
+     *                                  the #332 pin makes the authorize
+     *                                  record-independent — a future
+     *                                  surface registering this action
+     *                                  with a foreign record must not
+     *                                  silently write its key into
+     *                                  customer_id.
      */
     private static function contextIds(?Model $record): array
     {
@@ -153,8 +189,12 @@ class BookAppointment extends Action
             ];
         }
 
-        return [
-            'customer_id' => $record?->getKey(),
-        ];
+        if ($record instanceof Customer) {
+            return [
+                'customer_id' => $record->getKey(),
+            ];
+        }
+
+        throw new InvalidArgumentException('Il record dell\'azione Prenota deve essere un cliente o un animale.');
     }
 }
